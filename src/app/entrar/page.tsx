@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { TopBar } from "@/components/Brand";
 import { Submit } from "@/components/Submit";
 import { signIn, signUp } from "./actions";
@@ -8,6 +9,7 @@ export default async function Entrar({ searchParams }: { searchParams: Promise<R
   const next = sp.next || "/";
   const crear = sp.modo === "crear";
   const forAcademy = next.startsWith("/academia");
+  if (next.startsWith("/mi-cuenta")) redirect("/mi-cuenta/entrar");
   const other = `/entrar?next=${encodeURIComponent(next)}${crear ? "" : "&modo=crear"}`;
   return (
     <>

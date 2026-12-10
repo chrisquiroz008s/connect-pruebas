@@ -1,7 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { TopBar } from "@/components/Brand";
 
-export default function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  // Si Supabase manda el enlace mágico a la raíz, lo pasamos al canje de sesión.
+  const { code } = await searchParams;
+  if (code) redirect(`/auth/callback?code=${encodeURIComponent(code)}&next=/mi-cuenta`);
   return (
     <>
       <TopBar right={<Link className="btn ghost" href="/entrar">Entrar</Link>} />

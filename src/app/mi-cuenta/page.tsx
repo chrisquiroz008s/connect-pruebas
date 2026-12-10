@@ -10,7 +10,7 @@ import { openPortal, cancelAtPeriodEnd } from "./actions";
 export default async function MiCuenta({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const user = await currentUser();
-  if (!user?.email) redirect("/entrar?next=/mi-cuenta");
+  if (!user?.email) redirect("/mi-cuenta/entrar");
 
   const { data } = await db()
     .from("subscriptions")
