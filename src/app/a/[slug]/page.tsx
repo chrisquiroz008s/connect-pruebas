@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/supabase/admin";
-import { money, per, serviceFee, totalWithFee } from "@/lib/format";
+import { money, per } from "@/lib/format";
+import { OrderSummary } from "@/components/OrderSummary";
 import { TopBar, TestBanner } from "@/components/Brand";
 import { Submit } from "@/components/Submit";
 import { startCheckout } from "./actions";
@@ -42,9 +43,8 @@ export default async function AcademyPage({ params, searchParams }: { params: Pr
                   {p.description && <span className="muted" style={{ display: "block", fontWeight: 500 }}>{p.description}</span>}
                 </span>
                 <span style={{ textAlign: "right" }}>
-                  <b style={{ fontSize: 20, color: "var(--ink)" }}>{money(totalWithFee(p.amount))}</b>
+                  <b style={{ fontSize: 20, color: "var(--ink)" }}>{money(p.amount)}</b>
                   <span className="muted" style={{ display: "block", fontWeight: 500 }}>{per(p.interval)}</span>
-                  <span className="muted small" style={{ display: "block", fontWeight: 500 }}>{money(p.amount)} + {money(serviceFee(p.amount))} servicio</span>
                 </span>
               </label>
             ))}
@@ -56,9 +56,11 @@ export default async function AcademyPage({ params, searchParams }: { params: Pr
               <label>Correo para recibos<input name="email" type="email" required placeholder="ana@correo.com" /></label>
             </div>
 
+            <OrderSummary plans={list} />
+
             <Submit className="btn stripe block" pendingText="Abriendo pago seguro…">Continuar al pago seguro</Submit>
             <p className="muted small" style={{ textAlign: "center" }}>
-              El precio incluye un cargo por servicio del pago en línea. El pago lo procesa Stripe. Se cobra automáticamente en cada periodo hasta que canceles. Ni Connect ni la academia ven tu tarjeta.
+              El pago lo procesa Stripe. Se cobra automáticamente en cada periodo hasta que canceles. Ni Connect ni la academia ven tu tarjeta.
             </p>
           </form>
         )}
