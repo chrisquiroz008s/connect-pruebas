@@ -1,0 +1,54 @@
+-- Connect: esquema de base de datos.
+-- Pégalo completo en Supabase › SQL Editor › New query › Run.
+
+create extension if not exists pgcrypto;
+
+create table if not exists public.academies (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null unique references auth.users(id) on delete cascade,
+  name text not null,
+  slug text not null unique,
+  description text,
+  stripe_account_id text unique,
+  charges_enabled boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.plans (
+  id uuid primary key default gen_random_uuid(),
+  academy_id uuid not null references public.academies(id) on delete cascade,
+  name text not null,
+  description text,
+  amount integer not null check (amount > 0),          -- centavos MXN
+  interval text not null check (interval in ('week','month')),
+  stripe_product_id text,
+  stripe_price_id text,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  academy_id uuid not null references public.academies(id) on delete cascade,
+  plan_id uuid references public.plans(id) on delete set null,
+  student_name text not null,
+  email text not null,
+  phone text,
+  stripe_customer_id text,
+  stripe_subscription_id text not null unique,
+  status text not null,
+  current_period_end timestamptz,
+  cancel_at_period_end boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists subscriptions_academy_idx on public.subscriptions(academy_id);
+create index if not exists subscriptions_email_idx on public.subscriptions(lower(email));
+create index if not exists plans_academy_idx on public.plans(academy_id);
+
+-- La app solo lee y escribe desde el servidor con la service role key.
+-- Con RLS activado y sin políticas, nadie puede leer estas tablas desde el navegador.
+alter table public.academies enable row level security;
+alter table public.plans enable row level security;
+alter table public.subscriptions enable row level security;
