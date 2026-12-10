@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/supabase/server";
 import { db } from "@/lib/supabase/admin";
-import { stripe, siteUrl } from "@/lib/stripe";
+import { siteUrl } from "@/lib/stripe";
+import { accountCanCharge } from "@/lib/connect";
 import { money, per, date, statusInfo } from "@/lib/format";
 import { TopBar, TestBanner } from "@/components/Brand";
 import { CopyButton, WhatsAppButton } from "@/components/CopyButton";
@@ -46,8 +47,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
   let chargesEnabled: boolean = academy.charges_enabled;
   if (academy.stripe_account_id && !chargesEnabled) {
     try {
-      const acct = await stripe().accounts.retrieve(academy.stripe_account_id);
-      chargesEnabled = !!acct.charges_enabled;
+      chargesEnabled = await accountCanCharge(academy.stripe_account_id);
       if (chargesEnabled) await supabase.from("academies").update({ charges_enabled: true }).eq("id", academy.id);
     } catch (e) {
       console.error(e);

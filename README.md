@@ -1,7 +1,7 @@
 # Connect
 
 Cobros automáticos (suscripciones semanales o mensuales) para academias de baile, gimnasia y deporte.
-Next.js + Supabase + Stripe Connect (cuentas Standard), en **modo de prueba**.
+Next.js + Supabase + Stripe Connect (cuentas conectadas (Accounts v2, con dashboard completo de Stripe)), en **modo de prueba**.
 
 ## Qué hace
 

@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import { upsertSubscription } from "@/lib/sync";
+import { accountCanCharge } from "@/lib/connect";
 import { db } from "@/lib/supabase/admin";
 
 // Webhook de Connect: recibe eventos de las cuentas de Stripe de las academias.
@@ -36,7 +37,8 @@ export async function POST(req: Request) {
       }
       case "account.updated": {
         const acct = event.data.object as Stripe.Account;
-        await db().from("academies").update({ charges_enabled: !!acct.charges_enabled }).eq("stripe_account_id", acct.id);
+        const ok = await accountCanCharge(acct.id);
+        await db().from("academies").update({ charges_enabled: ok }).eq("stripe_account_id", acct.id);
         break;
       }
     }
