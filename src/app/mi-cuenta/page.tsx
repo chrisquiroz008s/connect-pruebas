@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/supabase/server";
 import { db } from "@/lib/supabase/admin";
-import { money, per, date, statusInfo } from "@/lib/format";
+import { money, totalWithFee, per, date, statusInfo } from "@/lib/format";
 import { TopBar, TestBanner } from "@/components/Brand";
 import { Submit } from "@/components/Submit";
 import { openPortal, cancelAtPeriodEnd } from "./actions";
@@ -51,7 +51,7 @@ export default async function MiCuenta({ searchParams }: { searchParams: Promise
               </div>
               <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
                 <div><div className="muted small">Plan</div><b>{p?.name || "—"}</b></div>
-                <div><div className="muted small">Cobro</div><b>{p ? `${money(p.amount)} ${per(p.interval)}` : "—"}</b></div>
+                <div><div className="muted small">Cobro</div><b>{p ? `${money(totalWithFee(p.amount))} ${per(p.interval)}` : "—"}</b></div>
                 <div><div className="muted small">{s.cancel_at_period_end ? "Activo hasta" : "Próximo cobro"}</div><b>{live ? date(s.current_period_end) : "—"}</b></div>
               </div>
               {live && (

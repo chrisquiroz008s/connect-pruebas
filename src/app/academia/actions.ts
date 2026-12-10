@@ -5,6 +5,7 @@ import { currentUser } from "@/lib/supabase/server";
 import { db } from "@/lib/supabase/admin";
 import { stripe } from "@/lib/stripe";
 import { slugify } from "@/lib/format";
+import { ensureFeePrice } from "@/lib/fee";
 
 async function myAcademy() {
   const user = await currentUser();
@@ -50,7 +51,7 @@ export async function createPlan(formData: FormData) {
     { product: product.id, currency: "mxn", unit_amount: amount, recurring: { interval } },
     opts
   );
-  await db().from("plans").insert({
+  const { data: created } = await db().from("plans").insert({
     academy_id: academy.id,
     name,
     description: description || null,
@@ -58,7 +59,8 @@ export async function createPlan(formData: FormData) {
     interval,
     stripe_product_id: product.id,
     stripe_price_id: price.id,
-  });
+  }).select("*").single();
+  if (created) await ensureFeePrice(created, academy.stripe_account_id);
   revalidatePath("/academia");
   redirect("/academia?ok=" + encodeURIComponent("Plan creado."));
 }
@@ -69,8 +71,9 @@ export async function archivePlan(formData: FormData) {
   const id = String(formData.get("id"));
   const { data: plan } = await db().from("plans").select("*").eq("id", id).eq("academy_id", academy.id).maybeSingle();
   if (!plan) redirect("/academia");
-  if (plan.stripe_price_id && academy.stripe_account_id)
-    await stripe().prices.update(plan.stripe_price_id, { active: false }, { stripeAccount: academy.stripe_account_id });
+  if (academy.stripe_account_id)
+    for (const priceId of [plan.stripe_price_id, plan.stripe_fee_price_id].filter(Boolean))
+      await stripe().prices.update(priceId, { active: false }, { stripeAccount: academy.stripe_account_id });
   await db().from("plans").update({ active: false }).eq("id", plan.id);
   revalidatePath("/academia");
 }

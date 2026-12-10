@@ -23,6 +23,7 @@ create table if not exists public.plans (
   interval text not null check (interval in ('week','month')),
   stripe_product_id text,
   stripe_price_id text,
+  stripe_fee_price_id text,
   active boolean not null default true,
   created_at timestamptz not null default now()
 );

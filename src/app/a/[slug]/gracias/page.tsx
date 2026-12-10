@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/supabase/admin";
 import { syncCheckoutSession } from "@/lib/sync";
 import { TopBar } from "@/components/Brand";
-import { money, per, date } from "@/lib/format";
+import { money, totalWithFee, per, date } from "@/lib/format";
 
 export default async function Gracias({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { slug } = await params;
@@ -39,7 +39,7 @@ export default async function Gracias({ params, searchParams }: { params: Promis
             <span className="chip" style={{ background: "rgba(255,255,255,.22)", color: "#fff" }}>Activa</span>
           </div>
           <span style={{ fontSize: 24, fontWeight: 800, marginTop: 30 }}>{sub?.student_name || "Suscripción confirmada"}</span>
-          {sub?.plans && <span style={{ opacity: 0.9 }}>{sub.plans.name} · {money(sub.plans.amount)} {per(sub.plans.interval)}</span>}
+          {sub?.plans && <span style={{ opacity: 0.9 }}>{sub.plans.name} · {money(totalWithFee(sub.plans.amount))} {per(sub.plans.interval)}</span>}
           {sub?.current_period_end && <span style={{ opacity: 0.85, fontSize: 14 }}>Próximo cobro automático: {date(sub.current_period_end)}</span>}
         </div>
         <p className="muted enter">Te llegará un recibo por correo en cada cobro. Para ver tus planes o cancelar, entra con el mismo correo.</p>

@@ -3,7 +3,7 @@ import { currentUser } from "@/lib/supabase/server";
 import { db } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/stripe";
 import { accountCanCharge } from "@/lib/connect";
-import { money, per, date, statusInfo } from "@/lib/format";
+import { money, per, totalWithFee, date, statusInfo } from "@/lib/format";
 import { TopBar, TestBanner } from "@/components/Brand";
 import { CopyButton, WhatsAppButton } from "@/components/CopyButton";
 import { Submit } from "@/components/Submit";
@@ -144,7 +144,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
               <div key={p.id} className="row" style={{ justifyContent: "space-between", padding: "12px 14px", borderRadius: 16, background: "rgba(255,255,255,.6)" }}>
                 <div>
                   <b>{p.name}</b>
-                  <div className="muted small">{money(p.amount)} {per(p.interval)}</div>
+                  <div className="muted small">Recibes {money(p.amount)} {per(p.interval)} · el alumno paga {money(totalWithFee(p.amount))}</div>
                 </div>
                 <form action={archivePlan}>
                   <input type="hidden" name="id" value={p.id} />
@@ -167,6 +167,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
                 </select>
               </label>
             </div>
+            <p className="muted small">Pon lo que quieres recibir completo. Al alumno se le suma un cargo por servicio que cubre las comisiones de Stripe, así a ti te llega el precio exacto.</p>
             <Submit className="btn" pendingText="Creando en Stripe…">Crear plan</Submit>
             {!chargesEnabled && <p className="muted small">Primero conecta tus pagos con Stripe.</p>}
           </form>
