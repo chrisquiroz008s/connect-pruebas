@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/supabase/admin";
 import { stripe, siteUrl } from "@/lib/stripe";
 import { ensureFeePrice } from "@/lib/fee";
+import { invoiceFeePercent } from "@/lib/format";
 
 export async function startCheckout(formData: FormData) {
   const slug = String(formData.get("slug") || "");
@@ -21,6 +22,8 @@ export async function startCheckout(formData: FormData) {
 
   const feePrice = await ensureFeePrice(plan!, academy!.stripe_account_id);
   const metadata = { academy_id: academy!.id, plan_id: plan!.id, student_name: name, email, phone };
+  // Comisión de Connect: el % de la academia sobre el precio del plan (ver invoiceFeePercent).
+  const feePercent = invoiceFeePercent(plan!.amount, Number(academy!.platform_fee_percent ?? 0));
   const session = await stripe().checkout.sessions.create(
     {
       mode: "subscription",
@@ -30,7 +33,7 @@ export async function startCheckout(formData: FormData) {
       ],
       customer_email: email,
       metadata,
-      subscription_data: { metadata },
+      subscription_data: { metadata, ...(feePercent > 0 ? { application_fee_percent: feePercent } : {}) },
       locale: "es-419",
       success_url: `${siteUrl()}/a/${slug}/gracias?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${siteUrl()}/a/${slug}`,

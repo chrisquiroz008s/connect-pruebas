@@ -5,13 +5,22 @@ import { redirect } from "next/navigation";
 import { requireAdmin, normalizeUsername, validUsername, newActivationCode } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { stripe } from "@/lib/stripe";
-import { slugify, serviceFee } from "@/lib/format";
+import { slugify, serviceFee, invoiceFeePercent, DEFAULT_PLATFORM_FEE } from "@/lib/format";
 import { ensureFeePrice } from "@/lib/fee";
 
 const detail = (id: string, params: Record<string, string> = {}) => {
   const q = new URLSearchParams(params).toString();
   return `/connect/academias/${id}${q ? `?${q}` : ""}`;
 };
+
+// Comisión de Connect (% del precio del plan). Vacío = la de siempre; 0 = sin comisión.
+function readFeePercent(v: FormDataEntryValue | null): number | null {
+  const raw = String(v ?? "").trim().replace(",", ".");
+  if (!raw) return DEFAULT_PLATFORM_FEE;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 30) return null;
+  return Math.round(n * 100) / 100;
+}
 
 // Alta de una academia: Connect le da un usuario; la academia crea su contraseña al entrar.
 export async function createAcademy(formData: FormData) {
@@ -21,6 +30,8 @@ export async function createAcademy(formData: FormData) {
   const email = String(formData.get("email") || "").trim().toLowerCase();
   const fail = (msg: string): never => redirect("/connect?error=" + encodeURIComponent(msg));
   if (!name) fail("Escribe el nombre de la academia.");
+  const feePct = readFeePercent(formData.get("fee_percent"));
+  if (feePct === null) fail("La comisión de Connect debe ser un número entre 0 y 30.");
 
   const supabase = db();
   const base = slugify(name);
@@ -37,7 +48,7 @@ export async function createAcademy(formData: FormData) {
 
   const { data: academy, error } = await supabase
     .from("academies")
-    .insert({ name, slug, description: description || null, contact_email: email || null })
+    .insert({ name, slug, description: description || null, contact_email: email || null, platform_fee_percent: feePct })
     .select("id")
     .single();
   if (error || !academy) fail(error?.message || "No se pudo crear la academia.");
@@ -199,6 +210,8 @@ export async function updateAcademy(formData: FormData) {
   const email = String(formData.get("email") || "").trim().toLowerCase();
   const username = normalizeUsername(formData.get("username"));
   if (!name) back({ error: "La academia necesita un nombre." });
+  const feePct = readFeePercent(formData.get("fee_percent"));
+  if (feePct === null) back({ error: "La comisión de Connect debe ser un número entre 0 y 30." });
   if (!validUsername(username))
     back({ error: "El usuario solo puede llevar letras minúsculas, números, punto, guion o guion bajo (3 a 40 caracteres)." });
   const supabase = db();
@@ -210,11 +223,49 @@ export async function updateAcademy(formData: FormData) {
   if (taken && taken.academy_id !== academy.id) back({ error: `El usuario "${username}" ya existe. Elige otro.` });
   await supabase
     .from("academies")
-    .update({ name, description: description || null, contact_email: email || null })
+    .update({ name, description: description || null, contact_email: email || null, platform_fee_percent: feePct })
     .eq("id", academy.id);
   await supabase.from("accounts").update({ username }).eq("academy_id", academy.id).eq("role", "academy");
   revalidatePath("/connect");
   back({ ok: "Datos de la academia guardados." });
+}
+
+// Aplica la comisión actual de la academia a los clientes que ya pagan (cambia su suscripción en
+// Stripe desde su siguiente cobro). Las inscripciones nuevas ya la llevan siempre.
+export async function applyFeeToCurrent(formData: FormData) {
+  await requireAdmin();
+  const academy = await academyById(String(formData.get("academy_id")));
+  if (!academy.stripe_account_id) redirect(detail(academy.id, { error: "La academia no tiene cuenta de Stripe." }));
+  const pct = Number(academy.platform_fee_percent ?? 0);
+  const supabase = db();
+  const { data: subs } = await supabase
+    .from("subscriptions")
+    .select("id, amount, stripe_subscription_id, plans(amount)")
+    .eq("academy_id", academy.id)
+    .in("status", ["active", "trialing", "past_due", "unpaid"]);
+  let ok = 0;
+  let failed = 0;
+  for (const s of subs || []) {
+    const base = s.amount ?? (s.plans as unknown as { amount: number } | null)?.amount;
+    if (!base) continue;
+    const invoicePct = invoiceFeePercent(base, pct);
+    try {
+      await stripe().subscriptions.update(
+        s.stripe_subscription_id,
+        { application_fee_percent: invoicePct > 0 ? invoicePct : "" },
+        { stripeAccount: academy.stripe_account_id }
+      );
+      await supabase.from("subscriptions").update({ application_fee_percent: invoicePct || null }).eq("id", s.id);
+      ok++;
+    } catch (e) {
+      console.error("applyFeeToCurrent", e);
+      failed++;
+    }
+  }
+  revalidatePath(detail(academy.id));
+  redirect(detail(academy.id, failed
+    ? { error: `Se aplicó a ${ok} clientes, pero ${failed} no se pudieron cambiar en Stripe.` }
+    : { ok: `Comisión de ${pct}% aplicada a ${ok} ${ok === 1 ? "cliente actual" : "clientes actuales"} desde su siguiente cobro.` }));
 }
 
 // Desactivar: la academia ya no puede entrar y su página no acepta inscripciones nuevas.

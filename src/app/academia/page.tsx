@@ -2,7 +2,7 @@ import { requireAcademy } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/stripe";
 import { accountCanCharge } from "@/lib/connect";
-import { money, per, totalWithFee, date, statusInfo } from "@/lib/format";
+import { money, per, totalWithFee, date, statusInfo, academyNet, cutFromInvoicePercent } from "@/lib/format";
 import { TopBar, TestBanner, StripeBadge, LogoutButton } from "@/components/Brand";
 import { CopyButton, WhatsAppButton } from "@/components/CopyButton";
 import { Submit } from "@/components/Submit";
@@ -56,6 +56,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
     supabase.from("plans").select("id, name, description, amount, interval").eq("academy_id", academy.id).eq("active", true).order("amount"),
   ]);
   const planList = plans || [];
+  const fee = Number(academy.platform_fee_percent ?? 0);
   const planCount = planList.length;
 
   const link = `${siteUrl()}/a/${academy.slug}`;
@@ -67,7 +68,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
   const mrr = active.reduce((sum, s) => {
     const p = s.plans as { amount: number; interval: string } | null;
     if (!p) return sum;
-    const a = s.amount ?? p.amount;
+    const a = (s.amount ?? p.amount) - cutFromInvoicePercent(s.amount ?? p.amount, s.application_fee_percent);
     return sum + (p.interval === "week" ? (a * 52) / 12 : a);
   }, 0);
 
@@ -100,7 +101,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
 
         <div className="grid enter">
           <div className="glass card"><div className="muted small">Clientes al día</div><div className="stat">{active.length}</div></div>
-          <div className="glass card"><div className="muted small">Ingreso mensual recurrente</div><div className="stat">{money(Math.round(mrr))}</div></div>
+          <div className="glass card"><div className="muted small">Ingreso mensual recurrente (lo que recibes)</div><div className="stat">{money(Math.round(mrr))}</div></div>
           <div className="glass card"><div className="muted small">Pagos pendientes</div><div className="stat" style={{ color: "var(--warn-fg)" }}>{pending.length}</div></div>
         </div>
 
@@ -129,8 +130,11 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
               <div key={p.id} className="plan-row stack" style={{ gap: 4 }}>
                 <b>{p.name}</b>
                 {p.description && <span className="muted small">{p.description}</span>}
-                <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-.02em" }}>{money(p.amount)}</span>
-                <span className="muted small">Recibes esto {per(p.interval)} · tu cliente paga {money(totalWithFee(p.amount))} con el cargo por servicio</span>
+                <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-.02em" }}>{money(p.amount)} <span className="muted small" style={{ fontWeight: 600 }}>{per(p.interval)}</span></span>
+                <span className="muted small">
+                  {fee > 0 ? `Recibes ${money(academyNet(p.amount, fee))} (precio menos ${fee}% de Connect)` : "Recibes el precio completo"}
+                  {` · tu cliente paga ${money(totalWithFee(p.amount))} con el cargo por servicio`}
+                </span>
               </div>
             ))}
           </div>

@@ -14,7 +14,12 @@ Next.js + Supabase + Stripe Connect (cuentas conectadas (Accounts v2, con dashbo
   compartir y un indicador discreto "Stripe conectado" en la esquina. No puede crear ni cambiar planes, ni agregar clientes.
 - **Cliente** (`/a/<academia>` y `/mi-cuenta`): elige un plan, deja sus datos y paga en el checkout de Stripe con cobro automático.
   En `/mi-cuenta` entra con enlace mágico a su correo, ve su próximo cobro, cambia su tarjeta o cancela.
-- El dinero va directo a la cuenta de Stripe de cada academia. Connect nunca ve tarjetas ni toca el dinero.
+- El dinero va directo a la cuenta de Stripe de cada academia. Connect nunca ve tarjetas.
+- **Comisión de Connect**: en cada cobro Connect se lleva un % del precio del plan (3% por defecto, editable por academia en el
+  panel de Connect) como *application fee* de Stripe. El alumno paga el plan más el cargo por servicio (comisiones de Stripe) y
+  la academia recibe el precio del plan menos la comisión de Connect. Ej.: plan de $500 → academia $485, Connect $15.
+  Como Stripe aplica el % sobre el total de la factura, la app lo convierte para que equivalga al % del plan (puede variar unos
+  centavos). Cambiar la comisión aplica a inscripciones nuevas; para los clientes actuales hay un botón en el panel de Connect.
 
 ## Puesta en marcha
 

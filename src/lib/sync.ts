@@ -39,6 +39,7 @@ export async function upsertSubscription(sub: Stripe.Subscription, accountId: st
     current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
     cancel_at_period_end: !!sub.cancel_at_period_end,
     amount,
+    application_fee_percent: sub.application_fee_percent ?? null,
     updated_at: new Date().toISOString(),
   };
 
@@ -57,6 +58,7 @@ export async function upsertSubscription(sub: Stripe.Subscription, accountId: st
         current_period_end: row.current_period_end,
         cancel_at_period_end: row.cancel_at_period_end,
         ...(amount !== null ? { amount } : {}),
+        application_fee_percent: row.application_fee_percent,
         updated_at: row.updated_at,
       })
       .eq("id", existing.id);
