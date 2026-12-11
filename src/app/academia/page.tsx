@@ -2,7 +2,7 @@ import { requireAcademy } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/stripe";
 import { accountCanCharge } from "@/lib/connect";
-import { money, date, statusInfo } from "@/lib/format";
+import { money, per, totalWithFee, date, statusInfo } from "@/lib/format";
 import { TopBar, TestBanner, StripeBadge, LogoutButton } from "@/components/Brand";
 import { CopyButton, WhatsAppButton } from "@/components/CopyButton";
 import { Submit } from "@/components/Submit";
@@ -51,10 +51,12 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
     );
   }
 
-  const [{ data: subs }, { count: planCount }] = await Promise.all([
+  const [{ data: subs }, { data: plans }] = await Promise.all([
     supabase.from("subscriptions").select("*, plans(name, amount, interval)").eq("academy_id", academy.id).order("created_at", { ascending: false }),
-    supabase.from("plans").select("id", { count: "exact", head: true }).eq("academy_id", academy.id).eq("active", true),
+    supabase.from("plans").select("id, name, description, amount, interval").eq("academy_id", academy.id).eq("active", true).order("amount"),
   ]);
+  const planList = plans || [];
+  const planCount = planList.length;
 
   const link = `${siteUrl()}/a/${academy.slug}`;
   const all = subs || [];
@@ -86,7 +88,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
     <>
       <TopBar subtitle="Panel de la academia" href="/academia" right={<><StripeBadge connected /><LogoutButton /></>} />
       <TestBanner />
-      <div className="stack" style={{ paddingTop: 28, gap: 18 }}>
+      <div className="stack cascade" style={{ paddingTop: 28, gap: 18 }}>
         <div className="stack enter" style={{ gap: 6 }}>
           <span className="eyebrow">Tus clientes</span>
           <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
@@ -113,6 +115,24 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
           <span className="code">{link}</span>
           <CopyButton text={link} />
           <WhatsAppButton text={`Inscríbete a ${academy.name} y paga tu mensualidad automática aquí: ${link}`} />
+        </div>
+
+        <div className="glass card stack enter">
+          <div className="stack" style={{ gap: 4 }}>
+            <h2 style={{ fontSize: 22 }}>Tus planes</h2>
+            <p className="muted small">Estos son los planes que tus clientes pueden elegir. Si quieres cambiar alguno, pídeselo a Connect.</p>
+          </div>
+          {planCount === 0 && <p className="muted small">Connect todavía está preparando tus planes.</p>}
+          <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
+            {planList.map((p) => (
+              <div key={p.id} className="plan-row stack" style={{ gap: 4 }}>
+                <b>{p.name}</b>
+                {p.description && <span className="muted small">{p.description}</span>}
+                <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-.02em" }}>{money(p.amount)}</span>
+                <span className="muted small">Recibes esto {per(p.interval)} · tu cliente paga {money(totalWithFee(p.amount))} con el cargo por servicio</span>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="glass card stack enter">

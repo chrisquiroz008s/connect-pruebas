@@ -1,56 +1,55 @@
 "use server";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/supabase/admin";
-import { endSession, hashPassword, normalizeUsername, startSession, verifyPassword, type Account, type Role } from "@/lib/auth";
+import { endSession, hashPassword, normalizeUsername, startSession, verifyPassword, type Account } from "@/lib/auth";
 
-// Inicio de sesión de academias (en "/") y de administradores (en "/connect/entrar").
-const loginPage = (role: Role) => (role === "admin" ? "/connect/entrar" : "/");
-const home = (role: Role) => (role === "admin" ? "/connect" : "/academia");
+// Una sola entrada para todos: administradores de Connect y academias.
+// Cada quien llega a su panel según su tipo de cuenta.
 
-async function findAccount(username: string, role: Role): Promise<Account | null> {
+export type LoginState =
+  | { status: "idle" }
+  | { status: "error"; message: string; username?: string; step?: "login" | "create" }
+  | { status: "create"; username: string }
+  | { status: "ok"; to: string; name: string; role: "admin" | "academy" };
+
+async function findAccount(username: string): Promise<Account | null> {
   if (!username) return null;
   const { data } = await db()
     .from("accounts")
     .select("id, username, password_hash, role, academy_id")
     .eq("username", username)
-    .eq("role", role)
     .maybeSingle();
   return (data as Account) || null;
 }
 
-function back(role: Role, params: Record<string, string>): never {
-  redirect(`${loginPage(role)}?${new URLSearchParams(params).toString()}`);
+async function welcome(acc: Account): Promise<LoginState> {
+  if (acc.role === "admin") return { status: "ok", to: "/connect", name: "Connect", role: "admin" };
+  const { data } = await db().from("academies").select("name").eq("id", acc.academy_id).maybeSingle();
+  return { status: "ok", to: "/academia", name: data?.name || acc.username, role: "academy" };
 }
 
-// Paso 1: usuario. Si existe, pasa al paso 2 (contraseña o crear contraseña).
-export async function checkUser(formData: FormData) {
-  const role: Role = formData.get("role") === "admin" ? "admin" : "academy";
+export async function signIn(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const username = normalizeUsername(formData.get("username"));
-  const acc = await findAccount(username, role);
-  if (!acc) back(role, { error: "No encontramos ese usuario. Revisa que esté escrito igual que te lo dio Connect." });
-  back(role, { u: acc.username });
-}
-
-export async function login(formData: FormData) {
-  const role: Role = formData.get("role") === "admin" ? "admin" : "academy";
-  const username = normalizeUsername(formData.get("username"));
-  const acc = await findAccount(username, role);
-  if (!acc || !verifyPassword(String(formData.get("password") || ""), acc.password_hash))
-    back(role, { u: username, error: "Contraseña incorrecta." });
+  const password = String(formData.get("password") || "");
+  const acc = await findAccount(username);
+  if (!acc) return { status: "error", message: "No encontramos ese usuario. Revisa que esté escrito igual que te lo dio Connect.", username };
+  // Primera vez de una academia: todavía no tiene contraseña, así que la crea.
+  if (!acc.password_hash && acc.role === "academy") return { status: "create", username };
+  if (!verifyPassword(password, acc.password_hash)) return { status: "error", message: "Usuario o contraseña incorrectos.", username };
   await startSession(acc);
-  redirect(home(role));
+  return welcome(acc);
 }
 
-// Primera vez: la academia crea su propia contraseña.
-export async function createPassword(formData: FormData) {
+export async function createPassword(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const username = normalizeUsername(formData.get("username"));
   const password = String(formData.get("password") || "");
   const confirm = String(formData.get("confirm") || "");
-  const acc = await findAccount(username, "academy");
-  if (!acc) back("academy", { error: "No encontramos ese usuario." });
-  if (acc.password_hash) back("academy", { u: username, error: "Este usuario ya tiene contraseña. Escríbela para entrar." });
-  if (password.length < 8) back("academy", { u: username, error: "La contraseña debe tener al menos 8 caracteres." });
-  if (password !== confirm) back("academy", { u: username, error: "Las contraseñas no coinciden." });
+  const fail = (message: string): LoginState => ({ status: "error", message, username, step: "create" });
+  const acc = await findAccount(username);
+  if (!acc || acc.role !== "academy") return { status: "error", message: "No encontramos ese usuario.", username };
+  if (acc.password_hash) return { status: "error", message: "Este usuario ya tiene contraseña. Escríbela para entrar.", username };
+  if (password.length < 8) return fail("La contraseña debe tener al menos 8 caracteres.");
+  if (password !== confirm) return fail("Las contraseñas no coinciden.");
   const hash = hashPassword(password);
   // Solo se guarda si sigue sin contraseña (evita que dos personas la creen a la vez).
   const { data: updated } = await db()
@@ -60,12 +59,13 @@ export async function createPassword(formData: FormData) {
     .is("password_hash", null)
     .select("id")
     .maybeSingle();
-  if (!updated) back("academy", { u: username, error: "Este usuario ya tiene contraseña. Escríbela para entrar." });
-  await startSession({ ...acc, password_hash: hash });
-  redirect("/academia");
+  if (!updated) return { status: "error", message: "Este usuario ya tiene contraseña. Escríbela para entrar.", username };
+  const withHash = { ...acc, password_hash: hash };
+  await startSession(withHash);
+  return welcome(withHash);
 }
 
-export async function logout(formData: FormData) {
+export async function logout() {
   await endSession();
-  redirect(formData.get("to") === "/connect/entrar" ? "/connect/entrar" : "/");
+  redirect("/");
 }

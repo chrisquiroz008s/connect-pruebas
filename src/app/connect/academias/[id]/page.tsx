@@ -46,8 +46,8 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
 
   return (
     <>
-      <TopBar dark href="/connect" subtitle="Administración" right={<><Link className="btn ghost" href="/connect">Academias</Link><LogoutButton to="/connect/entrar" /></>} />
-      <div className="stack" style={{ paddingTop: 28, gap: 18 }}>
+      <TopBar dark href="/connect" subtitle="Administración" right={<><Link className="btn ghost" href="/connect">Academias</Link><LogoutButton /></>} />
+      <div className="stack cascade" style={{ paddingTop: 28, gap: 18 }}>
         <div className="stack enter" style={{ gap: 6 }}>
           <Link href="/connect" className="small muted" style={{ textDecoration: "none" }}>‹ Todas las academias</Link>
           <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
