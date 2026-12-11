@@ -4,11 +4,11 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/stripe";
 import { accountCanCharge } from "@/lib/connect";
-import { money, per, totalWithFee, date, statusInfo } from "@/lib/format";
+import { money, per, totalWithFee, date, statusInfo, academyNet, connectCut, cutFromInvoicePercent, invoiceFeePercent } from "@/lib/format";
 import { TopBar, LogoutButton } from "@/components/Brand";
 import { CopyButton } from "@/components/CopyButton";
 import { Submit } from "@/components/Submit";
-import { createPlan, archivePlan, updatePlan, resetPassword, regenerateCode, removeClients, updateAcademy, setAcademyActive, deleteAcademy } from "../../actions";
+import { createPlan, archivePlan, updatePlan, resetPassword, regenerateCode, removeClients, updateAcademy, setAcademyActive, deleteAcademy, applyFeeToCurrent } from "../../actions";
 import { MAX_ACTIVATION_ATTEMPTS } from "@/lib/auth";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> };
@@ -38,6 +38,13 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
     supabase.from("subscriptions").select("*, plans(name, amount, interval)").eq("academy_id", academy.id).order("created_at", { ascending: false }),
   ]);
   const link = `${siteUrl()}/a/${academy.slug}`;
+  const fee = Number(academy.platform_fee_percent ?? 0);
+  // Clientes activos cuya comisión no coincide con la actual de la academia.
+  const pendingFee = (subs || []).filter((s) => {
+    if (!["active", "trialing", "past_due", "unpaid"].includes(s.status)) return false;
+    const base = s.amount ?? (s.plans as { amount: number } | null)?.amount;
+    return !!base && Number(s.application_fee_percent ?? 0) !== invoiceFeePercent(base, fee);
+  }).length;
   const loginUrl = `${siteUrl()}/`;
   const all = subs || [];
   const stripeLabel = chargesEnabled ? "Conectada y lista para cobrar" : academy.stripe_account_id ? "Empezó su registro, falta terminar o Stripe está revisando" : "Todavía no conecta Stripe";
@@ -127,7 +134,9 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
                 <div>
                   <b>{p.name}</b>
                   {p.description && <div className="muted small">{p.description}</div>}
-                  <div className="muted small">La academia recibe {money(p.amount)} {per(p.interval)} · el alumno paga {money(totalWithFee(p.amount))}</div>
+                  <div className="muted small">
+                    Precio {money(p.amount)} {per(p.interval)} · la academia recibe {money(academyNet(p.amount, fee))} · Connect gana {money(connectCut(p.amount, fee))} · el alumno paga {money(totalWithFee(p.amount))}
+                  </div>
                 </div>
                 <form action={archivePlan}>
                   <input type="hidden" name="academy_id" value={academy.id} />
@@ -175,6 +184,14 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
         <div className="glass card stack enter">
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h2 style={{ fontSize: 22 }}>Clientes · {all.length}</h2>
+            {pendingFee > 0 && academy.stripe_account_id && (
+              <form action={applyFeeToCurrent}>
+                <input type="hidden" name="academy_id" value={academy.id} />
+                <Submit className="btn ghost" pendingText="Aplicando…" confirm={`¿Cobrar ${fee}% de comisión a ${pendingFee} ${pendingFee === 1 ? "cliente actual" : "clientes actuales"}? Aplica desde su siguiente cobro; ellos pagan lo mismo, la academia recibe ${fee}% menos.`}>
+                  Aplicar {fee}% a {pendingFee} {pendingFee === 1 ? "cliente actual" : "clientes actuales"}
+                </Submit>
+              </form>
+            )}
             {all.length > 0 && (
               <form action={removeClients}>
                 <input type="hidden" name="academy_id" value={academy.id} />
@@ -184,7 +201,7 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
           </div>
           <div className="table">
             <table>
-              <thead><tr><th>Cliente</th><th>Plan</th><th>Próximo cobro</th><th>Estado</th></tr></thead>
+              <thead><tr><th>Cliente</th><th>Plan</th><th>Connect gana</th><th>Próximo cobro</th><th>Estado</th></tr></thead>
               <tbody>
                 {all.map((s) => {
                   const st = statusInfo(s.status, s.cancel_at_period_end);
@@ -193,12 +210,13 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
                     <tr key={s.id}>
                       <td><b>{s.student_name}</b><div className="muted small">{s.email}</div></td>
                       <td>{p ? `${p.name} · ${money(s.amount ?? p.amount)}` : "—"}</td>
+                      <td>{p && s.application_fee_percent ? money(cutFromInvoicePercent(s.amount ?? p.amount, s.application_fee_percent)) : <span className="muted">Sin comisión</span>}</td>
                       <td>{s.status === "canceled" ? "—" : date(s.current_period_end)}</td>
                       <td><span className={`chip ${st.tone}`}>{st.label}</span></td>
                     </tr>
                   );
                 })}
-                {all.length === 0 && <tr><td colSpan={4} className="muted" style={{ textAlign: "center", padding: 28 }}>Sin clientes todavía.</td></tr>}
+                {all.length === 0 && <tr><td colSpan={5} className="muted" style={{ textAlign: "center", padding: 28 }}>Sin clientes todavía.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -211,6 +229,8 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
             <label>Nombre<input name="name" required defaultValue={academy.name} /></label>
             <label>Descripción corta<input name="description" defaultValue={academy.description || ""} /></label>
             <label>Correo de la academia<input name="email" type="email" defaultValue={academy.contact_email || ""} /></label>
+            <label>Comisión de Connect (% del precio del plan)<input name="fee_percent" type="number" min="0" max="30" step="0.01" defaultValue={fee} /></label>
+            <p className="muted small">Si cambias la comisión, aplica a las inscripciones nuevas. Para los clientes que ya pagan, usa el botón de abajo.</p>
             <label>Usuario para entrar<input name="username" required autoCapitalize="none" spellCheck={false} defaultValue={account?.username || ""} /></label>
             <p className="muted small">El enlace de inscripción no cambia aunque cambies el nombre. Si cambias el usuario, avísale a la academia.</p>
             <Submit className="btn" pendingText="Guardando…">Guardar datos</Submit>

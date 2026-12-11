@@ -11,6 +11,7 @@ create table if not exists public.academies (
   description text,
   contact_email text,
   active boolean not null default true,   -- false = desactivada por Connect
+  platform_fee_percent numeric(5,2) not null default 3 check (platform_fee_percent between 0 and 30), -- comisión de Connect sobre el precio del plan
   stripe_account_id text unique,
   charges_enabled boolean not null default false,
   created_at timestamptz not null default now()
@@ -43,6 +44,7 @@ create table if not exists public.subscriptions (
   current_period_end timestamptz,
   cancel_at_period_end boolean not null default false,
   amount integer,                                      -- centavos que paga este cliente por su plan
+  application_fee_percent numeric(5,2),                -- % de la factura que se lleva Connect (como en Stripe)
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -80,3 +82,5 @@ alter table public.academies add column if not exists active boolean not null de
 alter table public.accounts add column if not exists activation_code text;
 alter table public.accounts add column if not exists activation_attempts integer not null default 0;
 alter table public.subscriptions add column if not exists amount integer;
+alter table public.academies add column if not exists platform_fee_percent numeric(5,2) not null default 3 check (platform_fee_percent between 0 and 30);
+alter table public.subscriptions add column if not exists application_fee_percent numeric(5,2);

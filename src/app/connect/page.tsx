@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
-import { money } from "@/lib/format";
+import { money, cutFromInvoicePercent } from "@/lib/format";
 import { TopBar, LogoutButton } from "@/components/Brand";
 import { Submit } from "@/components/Submit";
 import { createAcademy } from "./actions";
@@ -15,7 +15,7 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
   const [{ data: academies }, { data: accounts }, { data: subs }, { data: plans }] = await Promise.all([
     supabase.from("academies").select("id, name, slug, stripe_account_id, charges_enabled, active, created_at").order("created_at", { ascending: false }),
     supabase.from("accounts").select("academy_id, username, password_hash").eq("role", "academy"),
-    supabase.from("subscriptions").select("academy_id, status, amount, plans(amount, interval)"),
+    supabase.from("subscriptions").select("academy_id, status, amount, application_fee_percent, plans(amount, interval)"),
     supabase.from("plans").select("academy_id").eq("active", true),
   ]);
 
@@ -28,6 +28,13 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
     return p ? (p.interval === "week" ? (a * 52) / 12 : a) : 0;
   };
   const totalMrr = live.reduce((sum, s) => sum + monthly(s), 0);
+  // Lo que gana Connect al mes con su comisión.
+  const connectMrr = live.reduce((sum, s) => {
+    const p = s.plans as unknown as { amount: number; interval: string } | null;
+    if (!p) return sum;
+    const cut = cutFromInvoicePercent(s.amount ?? p.amount, s.application_fee_percent);
+    return sum + (p.interval === "week" ? (cut * 52) / 12 : cut);
+  }, 0);
   const connected = list.filter((a) => a.charges_enabled).length;
 
   return (
@@ -46,7 +53,8 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
           <div className="glass card"><div className="muted small">Academias registradas</div><div className="stat">{list.length}</div></div>
           <div className="glass card"><div className="muted small">Conectadas a Stripe</div><div className="stat">{connected}</div></div>
           <div className="glass card"><div className="muted small">Alumnos al día</div><div className="stat">{live.length}</div></div>
-          <div className="glass card"><div className="muted small">Ingreso mensual de las academias</div><div className="stat">{money(Math.round(totalMrr))}</div></div>
+          <div className="glass card"><div className="muted small">Cobros mensuales de las academias</div><div className="stat">{money(Math.round(totalMrr))}</div></div>
+          <div className="glass card"><div className="muted small">Ganancia de Connect al mes</div><div className="stat">{money(Math.round(connectMrr))}</div></div>
         </div>
 
         <div className="admin-split">
@@ -93,6 +101,7 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
             <label>Nombre<input name="name" required placeholder="Estudio Luna" /></label>
             <label>Descripción corta (opcional)<input name="description" placeholder="Danza contemporánea y ballet" /></label>
             <label>Correo de la academia (opcional)<input name="email" type="email" placeholder="contacto@academia.com" /></label>
+            <label>Comisión de Connect (%)<input name="fee_percent" type="number" min="0" max="30" step="0.01" defaultValue="3" /></label>
             <label>Usuario (opcional)<input name="username" autoCapitalize="none" spellCheck={false} placeholder="Se genera solo si lo dejas vacío" /></label>
             <p className="muted small">Connect le da un usuario y un código de activación. La primera vez la academia escribe los dos y crea su propia contraseña.</p>
             <Submit className="btn" pendingText="Creando…">Dar de alta</Submit>

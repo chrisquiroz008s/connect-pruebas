@@ -32,3 +32,15 @@ const FEE_FIXED = 300 * 1.16; // centavos
 export const serviceFee = (centavos: number) =>
   Math.ceil((centavos + FEE_FIXED) / (1 - FEE_RATE)) - centavos;
 export const totalWithFee = (centavos: number) => centavos + serviceFee(centavos);
+
+// Comisión de Connect: un porcentaje del precio del plan (sin contar el cargo por servicio).
+// Stripe aplica el porcentaje sobre el total de la factura (plan + cargo por servicio), así que lo
+// convertimos para que equivalga al porcentaje elegido sobre el precio del plan.
+export const DEFAULT_PLATFORM_FEE = 3;
+export const connectCut = (centavos: number, pct: number) => Math.round((centavos * pct) / 100);
+export const academyNet = (centavos: number, pct: number) => centavos - connectCut(centavos, pct);
+export const invoiceFeePercent = (centavos: number, pct: number) =>
+  pct > 0 ? Math.round(((pct * centavos) / totalWithFee(centavos)) * 100) / 100 : 0;
+// Lo que se queda Connect de un cobro, a partir del porcentaje guardado en Stripe (sobre el total).
+export const cutFromInvoicePercent = (centavos: number, invoicePct: number | null) =>
+  invoicePct ? Math.round((totalWithFee(centavos) * invoicePct) / 100) : 0;
