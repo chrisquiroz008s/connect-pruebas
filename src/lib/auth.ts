@@ -90,7 +90,7 @@ export async function currentAccount(): Promise<Account | null> {
 
 export async function requireAdmin(): Promise<Account> {
   const acc = await currentAccount();
-  if (!acc || acc.role !== "admin") redirect("/connect/entrar");
+  if (!acc || acc.role !== "admin") redirect("/");
   return acc;
 }
 

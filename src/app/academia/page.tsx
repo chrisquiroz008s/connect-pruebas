@@ -88,7 +88,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
     <>
       <TopBar subtitle="Panel de la academia" href="/academia" right={<><StripeBadge connected /><LogoutButton /></>} />
       <TestBanner />
-      <div className="stack" style={{ paddingTop: 28, gap: 18 }}>
+      <div className="stack cascade" style={{ paddingTop: 28, gap: 18 }}>
         <div className="stack enter" style={{ gap: 6 }}>
           <span className="eyebrow">Tus clientes</span>
           <h1 style={{ fontSize: 40 }}>{academy.name}</h1>

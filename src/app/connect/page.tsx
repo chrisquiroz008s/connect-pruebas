@@ -31,8 +31,8 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
 
   return (
     <>
-      <TopBar dark href="/connect" subtitle="Administración" right={<><span className="muted small">{admin.username}</span><LogoutButton to="/connect/entrar" /></>} />
-      <div className="stack" style={{ paddingTop: 28, gap: 18 }}>
+      <TopBar dark href="/connect" subtitle="Administración" right={<><span className="muted small">{admin.username}</span><LogoutButton /></>} />
+      <div className="stack cascade" style={{ paddingTop: 28, gap: 18 }}>
         <div className="stack enter" style={{ gap: 6 }}>
           <span className="eyebrow">Panel de Connect</span>
           <h1 style={{ fontSize: 40 }}>Academias</h1>

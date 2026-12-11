@@ -43,10 +43,9 @@ export function StripeBadge({ connected }: { connected: boolean }) {
   );
 }
 
-export function LogoutButton({ to = "/" }: { to?: string }) {
+export function LogoutButton() {
   return (
     <form action={logout}>
-      <input type="hidden" name="to" value={to} />
       <button className="btn ghost">Salir</button>
     </form>
   );
