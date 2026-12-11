@@ -47,7 +47,8 @@ export async function upsertSubscription(sub: Stripe.Subscription, accountId: st
         updated_at: row.updated_at,
       })
       .eq("id", existing.id);
-  } else {
+  } else if (sub.status !== "canceled" && sub.status !== "incomplete_expired") {
+    // No volvemos a crear clientes que ya se borraron (p. ej. al reiniciar una academia).
     await supabase.from("subscriptions").insert(row);
   }
 }

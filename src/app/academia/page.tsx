@@ -1,47 +1,19 @@
-import { redirect } from "next/navigation";
-import { currentUser } from "@/lib/supabase/server";
+import { requireAcademy } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/stripe";
 import { accountCanCharge } from "@/lib/connect";
-import { money, per, totalWithFee, date, statusInfo } from "@/lib/format";
-import { TopBar, TestBanner } from "@/components/Brand";
+import { money, date, statusInfo } from "@/lib/format";
+import { TopBar, TestBanner, StripeBadge, LogoutButton } from "@/components/Brand";
 import { CopyButton, WhatsAppButton } from "@/components/CopyButton";
 import { Submit } from "@/components/Submit";
-import { createAcademy, createPlan, archivePlan, cancelSubscription } from "./actions";
+import { cancelSubscription } from "./actions";
 
 type SP = Promise<Record<string, string | undefined>>;
 
 export default async function Academia({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const user = await currentUser();
-  if (!user) redirect("/entrar?next=/academia");
-
+  const { academy } = await requireAcademy();
   const supabase = db();
-  const { data: academy } = await supabase.from("academies").select("*").eq("owner_id", user.id).maybeSingle();
-
-  const logout = (
-    <form action="/auth/salir" method="post">
-      <button className="btn ghost">Salir</button>
-    </form>
-  );
-
-  if (!academy) {
-    return (
-      <>
-        <TopBar right={logout} subtitle="Panel de la academia" />
-        <div className="narrow" style={{ paddingTop: 48 }}>
-          <form action={createAcademy} className="glass card stack enter">
-            <span className="eyebrow">Paso 1</span>
-            <h2>Registra tu academia</h2>
-            {sp.error && <div className="notice err">{sp.error}</div>}
-            <label>Nombre de la academia<input name="name" required placeholder="Estudio Luna" /></label>
-            <label>Descripción corta (opcional)<input name="description" placeholder="Danza contemporánea y ballet" /></label>
-            <Submit className="btn block">Crear academia</Submit>
-          </form>
-        </div>
-      </>
-    );
-  }
 
   // Si la academia acaba de volver del formulario de Stripe, refrescamos su estado.
   let chargesEnabled: boolean = academy.charges_enabled;
@@ -54,27 +26,52 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
     }
   }
 
-  const [{ data: plans }, { data: subs }] = await Promise.all([
-    supabase.from("plans").select("*").eq("academy_id", academy.id).eq("active", true).order("amount"),
+  // Paso único antes del panel: conectar su cuenta de Stripe.
+  if (!chargesEnabled) {
+    const started = !!academy.stripe_account_id;
+    return (
+      <>
+        <TopBar subtitle={academy.name} href="/academia" right={<><StripeBadge connected={false} /><LogoutButton /></>} />
+        <div className="narrow" style={{ paddingTop: 48 }}>
+          <div className="glass card stack enter" style={{ textAlign: "center", alignItems: "center", padding: 32 }}>
+            <span style={{ width: 64, height: 64, borderRadius: 20, background: "var(--stripe)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 30 }}>S</span>
+            <span className="eyebrow">Bienvenido, {academy.name}</span>
+            <h2>{started ? "Termina tu registro en Stripe" : "Conecta tu cuenta de Stripe"}</h2>
+            <p className="muted">
+              {started
+                ? "Stripe todavía necesita algunos datos o está revisándolos. Si ya terminaste, espera unos minutos y vuelve a entrar."
+                : "Con Stripe recibes los pagos de tus alumnos directo en tu cuenta bancaria. Ten a la mano tu RFC, INE y CLABE."}
+            </p>
+            {sp.error && <div className="notice err" style={{ width: "100%" }}>{sp.error}</div>}
+            <a className="btn stripe block" href="/api/stripe/connect">{started ? "Continuar en Stripe" : "Conectar con Stripe"}</a>
+            <p className="muted small">En modo de prueba puedes llenar el formulario con datos de prueba.</p>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const [{ data: subs }, { count: planCount }] = await Promise.all([
     supabase.from("subscriptions").select("*, plans(name, amount, interval)").eq("academy_id", academy.id).order("created_at", { ascending: false }),
+    supabase.from("plans").select("id", { count: "exact", head: true }).eq("academy_id", academy.id).eq("active", true),
   ]);
 
   const link = `${siteUrl()}/a/${academy.slug}`;
   const all = subs || [];
-  const active = all.filter((s) => s.status === "active" || s.status === "trialing");
-  const pending = all.filter((s) => s.status === "past_due" || s.status === "unpaid");
+  const isActive = (s: { status: string }) => s.status === "active" || s.status === "trialing";
+  const isPending = (s: { status: string }) => s.status === "past_due" || s.status === "unpaid";
+  const active = all.filter(isActive);
+  const pending = all.filter(isPending);
   const mrr = active.reduce((sum, s) => {
     const p = s.plans as { amount: number; interval: string } | null;
     if (!p) return sum;
     return sum + (p.interval === "week" ? (p.amount * 52) / 12 : p.amount);
   }, 0);
-  const in7 = Date.now() + 7 * 864e5;
-  const soon = active.filter((s) => s.current_period_end && new Date(s.current_period_end).getTime() <= in7).length;
 
   const filter = sp.filtro || "todos";
   const shown = all.filter((s) => {
-    if (filter === "activos") return s.status === "active" || s.status === "trialing";
-    if (filter === "pendientes") return s.status === "past_due" || s.status === "unpaid";
+    if (filter === "activos") return isActive(s);
+    if (filter === "pendientes") return isPending(s);
     if (filter === "bajas") return s.status === "canceled";
     return true;
   });
@@ -87,96 +84,41 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
 
   return (
     <>
-      <TopBar right={logout} subtitle="Panel de la academia" />
+      <TopBar subtitle="Panel de la academia" href="/academia" right={<><StripeBadge connected /><LogoutButton /></>} />
       <TestBanner />
       <div className="stack" style={{ paddingTop: 28, gap: 18 }}>
-        <div className="row enter" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-          <div className="stack" style={{ gap: 6 }}>
-            <span className="eyebrow">Panel de la academia</span>
-            <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
-          </div>
+        <div className="stack enter" style={{ gap: 6 }}>
+          <span className="eyebrow">Tus clientes</span>
+          <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
         </div>
 
         {sp.error && <div className="notice err">{sp.error}</div>}
         {sp.ok && <div className="notice ok">{sp.ok}</div>}
 
         <div className="grid enter">
-          <div className="glass card"><div className="muted small">Suscriptores al día</div><div className="stat">{active.length}</div></div>
+          <div className="glass card"><div className="muted small">Clientes al día</div><div className="stat">{active.length}</div></div>
           <div className="glass card"><div className="muted small">Ingreso mensual recurrente</div><div className="stat">{money(Math.round(mrr))}</div></div>
           <div className="glass card"><div className="muted small">Pagos pendientes</div><div className="stat" style={{ color: "var(--warn-fg)" }}>{pending.length}</div></div>
-          <div className="glass card"><div className="muted small">Cobros en los próximos 7 días</div><div className="stat">{soon}</div></div>
         </div>
 
         <div className="glass card row enter">
-          <span style={{ width: 44, height: 44, borderRadius: 14, background: "var(--stripe)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 20 }}>S</span>
           <div className="stack" style={{ gap: 4, flex: "1 1 300px" }}>
-            <div className="row" style={{ gap: 8 }}>
-              <h3>Pagos con Stripe</h3>
-              <span className={`chip ${chargesEnabled ? "ok" : "warn"}`}>
-                {chargesEnabled ? "Lista para cobrar" : academy.stripe_account_id ? "Falta completar" : "Sin conectar"}
-              </span>
-            </div>
+            <h3>Enlace para tus clientes</h3>
             <p className="muted small">
-              {chargesEnabled
-                ? "Los cobros de tus alumnos se depositan directo en tu cuenta bancaria, menos la comisión de Stripe."
-                : "Abre tu cuenta de Stripe (RFC, INE y CLABE) para empezar a cobrar. En modo de prueba puedes usar datos de prueba."}
+              {planCount
+                ? "Mándalo por WhatsApp. Cada cliente elige su plan, deja sus datos y paga con tarjeta."
+                : "Connect está preparando tus planes. Cuando estén listos, tus clientes ya podrán inscribirse con este enlace."}
             </p>
-          </div>
-          {!chargesEnabled && <a className="btn stripe" href="/api/stripe/connect">{academy.stripe_account_id ? "Continuar en Stripe" : "Conectar pagos"}</a>}
-          {chargesEnabled && <a className="btn ghost" href="https://dashboard.stripe.com/test/dashboard" target="_blank" rel="noopener">Abrir Stripe</a>}
-        </div>
-
-        <div className="glass card row enter">
-          <div className="stack" style={{ gap: 4, flex: "1 1 300px" }}>
-            <h3>Enlace de inscripción</h3>
-            <p className="muted small">Mándalo a tus clientes por WhatsApp. Cada uno se inscribe con sus datos y su tarjeta.</p>
           </div>
           <span className="code">{link}</span>
           <CopyButton text={link} />
           <WhatsAppButton text={`Inscríbete a ${academy.name} y paga tu mensualidad automática aquí: ${link}`} />
         </div>
 
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", alignItems: "start" }}>
-          <div className="glass card stack enter">
-            <h2 style={{ fontSize: 22 }}>Tus planes</h2>
-            {(plans || []).length === 0 && <p className="muted small">Aún no tienes planes. Crea el primero para que tus alumnos puedan inscribirse.</p>}
-            {(plans || []).map((p) => (
-              <div key={p.id} className="row" style={{ justifyContent: "space-between", padding: "12px 14px", borderRadius: 16, background: "rgba(255,255,255,.6)" }}>
-                <div>
-                  <b>{p.name}</b>
-                  <div className="muted small">Recibes {money(p.amount)} {per(p.interval)} · el alumno paga {money(totalWithFee(p.amount))}</div>
-                </div>
-                <form action={archivePlan}>
-                  <input type="hidden" name="id" value={p.id} />
-                  <Submit className="btn danger" pendingText="…" confirm={`¿Quitar el plan ${p.name}? Los alumnos que ya lo tienen siguen pagándolo.`}>Quitar</Submit>
-                </form>
-              </div>
-            ))}
-          </div>
-
-          <form action={createPlan} className="glass card stack enter">
-            <h2 style={{ fontSize: 22 }}>Nuevo plan</h2>
-            <label>Nombre<input name="name" required placeholder="Mensual 8 clases" /></label>
-            <label>Descripción (opcional)<input name="description" placeholder="2 clases por semana" /></label>
-            <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-              <label>Precio (MXN)<input name="amount" type="number" min="10" step="1" required placeholder="600" /></label>
-              <label>Se cobra
-                <select name="interval" defaultValue="month">
-                  <option value="month">Cada mes</option>
-                  <option value="week">Cada semana</option>
-                </select>
-              </label>
-            </div>
-            <p className="muted small">Pon lo que quieres recibir completo. Al alumno se le suma un cargo por servicio que cubre las comisiones de Stripe, así a ti te llega el precio exacto.</p>
-            <Submit className="btn" pendingText="Creando en Stripe…">Crear plan</Submit>
-            {!chargesEnabled && <p className="muted small">Primero conecta tus pagos con Stripe.</p>}
-          </form>
-        </div>
-
         <div className="glass card stack enter">
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <h2 style={{ fontSize: 22 }}>Suscriptores</h2>
-            <nav className="row" style={{ gap: 6, padding: 4, borderRadius: 14, background: "rgba(20,20,60,.06)" }} aria-label="Filtrar suscriptores">
+            <h2 style={{ fontSize: 22 }}>Clientes</h2>
+            <nav className="row" style={{ gap: 6, padding: 4, borderRadius: 14, background: "rgba(20,20,60,.06)" }} aria-label="Filtrar clientes">
               {filters.map(([id, label, n]) => (
                 <a key={id} href={`/academia?filtro=${id}`} aria-current={filter === id ? "page" : undefined}
                   style={{ padding: "8px 14px", borderRadius: 10, textDecoration: "none", color: "var(--ink)", fontWeight: 600, fontSize: 14, background: filter === id ? "#fff" : "transparent" }}>
@@ -188,7 +130,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
           <div className="table">
             <table>
               <thead>
-                <tr><th>Alumno</th><th>Plan</th><th>Próximo cobro</th><th>Estado</th><th style={{ textAlign: "right" }}>Acción</th></tr>
+                <tr><th>Cliente</th><th>Plan</th><th>Próximo cobro</th><th>Estado</th><th style={{ textAlign: "right" }}>Acción</th></tr>
               </thead>
               <tbody>
                 {shown.map((s) => {
@@ -212,12 +154,11 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
                   );
                 })}
                 {shown.length === 0 && (
-                  <tr><td colSpan={5} className="muted" style={{ textAlign: "center", padding: 32 }}>Todavía no hay suscriptores aquí. Comparte tu enlace para empezar.</td></tr>
+                  <tr><td colSpan={5} className="muted" style={{ textAlign: "center", padding: 32 }}>Todavía no hay clientes aquí. Comparte tu enlace para empezar.</td></tr>
                 )}
               </tbody>
             </table>
           </div>
-          <p className="muted small">Aquí no se agregan alumnos a mano: cada alumno se inscribe con tu enlace y deja sus propios datos y tarjeta.</p>
         </div>
       </div>
     </>

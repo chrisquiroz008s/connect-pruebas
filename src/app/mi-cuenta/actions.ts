@@ -7,7 +7,7 @@ import { stripe, siteUrl } from "@/lib/stripe";
 
 async function mySub(formData: FormData) {
   const user = await currentUser();
-  if (!user?.email) redirect("/entrar?next=/mi-cuenta");
+  if (!user?.email) redirect("/mi-cuenta/entrar");
   const { data: sub } = await db()
     .from("subscriptions")
     .select("*, academies(stripe_account_id)")
