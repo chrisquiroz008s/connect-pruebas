@@ -10,6 +10,7 @@ create table if not exists public.academies (
   slug text not null unique,
   description text,
   contact_email text,
+  active boolean not null default true,   -- false = desactivada por Connect
   stripe_account_id text unique,
   charges_enabled boolean not null default false,
   created_at timestamptz not null default now()
@@ -41,6 +42,7 @@ create table if not exists public.subscriptions (
   status text not null,
   current_period_end timestamptz,
   cancel_at_period_end boolean not null default false,
+  amount integer,                                      -- centavos que paga este cliente por su plan
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -52,6 +54,8 @@ create table if not exists public.accounts (
   username text not null unique check (username ~ '^[a-z0-9][a-z0-9._-]{2,39}$'),
   password_hash text,                      -- null = todavía no crea su contraseña
   password_set_at timestamptz,
+  activation_code text,                    -- 6 dígitos para crear la contraseña la primera vez
+  activation_attempts integer not null default 0,
   role text not null check (role in ('admin','academy')),
   academy_id uuid unique references public.academies(id) on delete cascade,
   created_at timestamptz not null default now(),
@@ -72,3 +76,7 @@ alter table public.accounts enable row level security;
 -- Si tu base ya existía antes de las cuentas de Connect, corre también esto:
 alter table public.academies alter column owner_id drop not null;
 alter table public.academies add column if not exists contact_email text;
+alter table public.academies add column if not exists active boolean not null default true;
+alter table public.accounts add column if not exists activation_code text;
+alter table public.accounts add column if not exists activation_attempts integer not null default 0;
+alter table public.subscriptions add column if not exists amount integer;

@@ -8,7 +8,8 @@ import { money, per, totalWithFee, date, statusInfo } from "@/lib/format";
 import { TopBar, LogoutButton } from "@/components/Brand";
 import { CopyButton } from "@/components/CopyButton";
 import { Submit } from "@/components/Submit";
-import { createPlan, archivePlan, resetPassword, removeClients } from "../../actions";
+import { createPlan, archivePlan, updatePlan, resetPassword, regenerateCode, removeClients, updateAcademy, setAcademyActive, deleteAcademy } from "../../actions";
+import { MAX_ACTIVATION_ATTEMPTS } from "@/lib/auth";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
@@ -32,7 +33,7 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
   }
 
   const [{ data: account }, { data: plans }, { data: subs }] = await Promise.all([
-    supabase.from("accounts").select("username, password_hash, password_set_at").eq("academy_id", academy.id).eq("role", "academy").maybeSingle(),
+    supabase.from("accounts").select("username, password_hash, password_set_at, activation_code, activation_attempts").eq("academy_id", academy.id).eq("role", "academy").maybeSingle(),
     supabase.from("plans").select("*").eq("academy_id", academy.id).eq("active", true).order("amount"),
     supabase.from("subscriptions").select("*, plans(name, amount, interval)").eq("academy_id", academy.id).order("created_at", { ascending: false }),
   ]);
@@ -40,9 +41,12 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
   const loginUrl = `${siteUrl()}/`;
   const all = subs || [];
   const stripeLabel = chargesEnabled ? "Conectada y lista para cobrar" : academy.stripe_account_id ? "Empezó su registro, falta terminar o Stripe está revisando" : "Todavía no conecta Stripe";
-  const invite = account
-    ? `Hola, ya tienes acceso a Connect para ${academy.name}.\nEntra a ${loginUrl}\nUsuario: ${account.username}\nLa primera vez creas tu contraseña y conectas tu cuenta de Stripe.`
-    : "";
+  const codeLocked = !!account && !account.password_hash && (!account.activation_code || account.activation_attempts >= MAX_ACTIVATION_ATTEMPTS);
+  const invite = account && !account.password_hash && !codeLocked
+    ? `Hola, ya tienes acceso a Connect para ${academy.name}.\nEntra a ${loginUrl}\nUsuario: ${account.username}\nCódigo de activación: ${account.activation_code}\nLa primera vez escribes tu usuario, el código y creas tu contraseña. Después conectas tu cuenta de Stripe.`
+    : account
+      ? `Entra a Connect en ${loginUrl}\nUsuario: ${account.username}`
+      : "";
 
   return (
     <>
@@ -50,13 +54,16 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
       <div className="stack cascade" style={{ paddingTop: 28, gap: 18 }}>
         <div className="stack enter" style={{ gap: 6 }}>
           <Link href="/connect" className="small muted" style={{ textDecoration: "none" }}>‹ Todas las academias</Link>
-          <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
+          <div className="row" style={{ gap: 10 }}>
+            <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
+            {!academy.active && <span className="chip off">Desactivada</span>}
+          </div>
           {academy.description && <p className="muted">{academy.description}</p>}
         </div>
 
         {sp.nuevo && account && (
           <div className="notice ok">
-            Academia dada de alta. Mándale su usuario <b>{account.username}</b> y la página de inicio. Ella crea su contraseña y conecta Stripe.
+            Academia dada de alta. Mándale la invitación con su usuario <b>{account.username}</b> y su código de activación. Ella crea su contraseña y conecta Stripe.
           </div>
         )}
         {sp.error && <div className="notice err">{sp.error}</div>}
@@ -72,12 +79,22 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
                   <span className="muted small">Contraseña</span>
                   <span className={`chip ${account.password_hash ? "ok" : "warn"}`}>{account.password_hash ? `Creada ${date(account.password_set_at)}` : "Aún no la crea"}</span>
                 </div>
+                {!account.password_hash && (
+                  <div className="row">
+                    <span className="muted small">Código de activación</span>
+                    {codeLocked ? <span className="chip warn">Bloqueado por intentos</span> : <span className="code" style={{ letterSpacing: ".2em", fontWeight: 700 }}>{account.activation_code}</span>}
+                    <form action={regenerateCode}>
+                      <input type="hidden" name="academy_id" value={academy.id} />
+                      <Submit className="btn danger" pendingText="…" confirm="¿Generar un código nuevo? El anterior deja de servir.">Nuevo código</Submit>
+                    </form>
+                  </div>
+                )}
                 <div className="row">
                   <CopyButton text={invite} label="Copiar invitación" />
                   {account.password_hash && (
                     <form action={resetPassword}>
                       <input type="hidden" name="academy_id" value={academy.id} />
-                      <Submit className="btn danger" pendingText="…" confirm="¿Restablecer la contraseña? La academia tendrá que crear una nueva al entrar.">Restablecer contraseña</Submit>
+                      <Submit className="btn danger" pendingText="…" confirm="¿Restablecer la contraseña? Se genera un código de activación nuevo y la academia tendrá que crear otra contraseña.">Restablecer contraseña</Submit>
                     </form>
                   )}
                 </div>
@@ -117,6 +134,18 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
                   <input type="hidden" name="id" value={p.id} />
                   <Submit className="btn danger" pendingText="…" confirm={`¿Quitar el plan ${p.name}? Los alumnos que ya lo tienen siguen pagándolo.`}>Quitar</Submit>
                 </form>
+                <details className="edit-plan">
+                  <summary className="btn ghost" style={{ height: 38, fontSize: 14 }}>Editar</summary>
+                  <form action={updatePlan} className="stack" style={{ marginTop: 12 }}>
+                    <input type="hidden" name="academy_id" value={academy.id} />
+                    <input type="hidden" name="id" value={p.id} />
+                    <label>Nombre<input name="name" required defaultValue={p.name} /></label>
+                    <label>Descripción (opcional)<input name="description" defaultValue={p.description || ""} /></label>
+                    <label>Precio {per(p.interval)} (MXN)<input name="amount" type="number" min="10" step="1" required defaultValue={p.amount / 100} /></label>
+                    <p className="muted small">Si cambias el precio, los nuevos inscritos pagan el precio nuevo. Quienes ya están suscritos siguen pagando su precio actual.</p>
+                    <Submit className="btn" pendingText="Guardando en Stripe…">Guardar cambios</Submit>
+                  </form>
+                </details>
               </div>
             ))}
           </div>
@@ -163,7 +192,7 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
                   return (
                     <tr key={s.id}>
                       <td><b>{s.student_name}</b><div className="muted small">{s.email}</div></td>
-                      <td>{p ? `${p.name} · ${money(p.amount)}` : "—"}</td>
+                      <td>{p ? `${p.name} · ${money(s.amount ?? p.amount)}` : "—"}</td>
                       <td>{s.status === "canceled" ? "—" : date(s.current_period_end)}</td>
                       <td><span className={`chip ${st.tone}`}>{st.label}</span></td>
                     </tr>
@@ -172,6 +201,41 @@ export default async function AcademyAdmin({ params, searchParams }: Props) {
                 {all.length === 0 && <tr><td colSpan={4} className="muted" style={{ textAlign: "center", padding: 28 }}>Sin clientes todavía.</td></tr>}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div className="admin-split">
+          <form action={updateAcademy} className="glass card stack enter">
+            <input type="hidden" name="academy_id" value={academy.id} />
+            <h2 style={{ fontSize: 22 }}>Datos de la academia</h2>
+            <label>Nombre<input name="name" required defaultValue={academy.name} /></label>
+            <label>Descripción corta<input name="description" defaultValue={academy.description || ""} /></label>
+            <label>Correo de la academia<input name="email" type="email" defaultValue={academy.contact_email || ""} /></label>
+            <label>Usuario para entrar<input name="username" required autoCapitalize="none" spellCheck={false} defaultValue={account?.username || ""} /></label>
+            <p className="muted small">El enlace de inscripción no cambia aunque cambies el nombre. Si cambias el usuario, avísale a la academia.</p>
+            <Submit className="btn" pendingText="Guardando…">Guardar datos</Submit>
+          </form>
+
+          <div className="glass card stack enter">
+            <h2 style={{ fontSize: 22 }}>Zona de cuidado</h2>
+            <form action={setAcademyActive} className="stack" style={{ gap: 8 }}>
+              <input type="hidden" name="academy_id" value={academy.id} />
+              <input type="hidden" name="active" value={academy.active ? "0" : "1"} />
+              <p className="muted small">
+                {academy.active
+                  ? "Al desactivarla, la academia ya no puede entrar y su página no acepta inscripciones nuevas. Sus clientes actuales siguen pagando normal."
+                  : "Está desactivada. Al activarla de nuevo, puede entrar y recibir inscripciones."}
+              </p>
+              <Submit className={academy.active ? "btn danger" : "btn"} pendingText="…" confirm={academy.active ? `¿Desactivar ${academy.name}?` : undefined}>
+                {academy.active ? "Desactivar academia" : "Activar academia"}
+              </Submit>
+            </form>
+            <form action={deleteAcademy} className="stack" style={{ gap: 8, borderTop: "1px solid rgba(255,255,255,.08)", paddingTop: 14 }}>
+              <input type="hidden" name="academy_id" value={academy.id} />
+              <p className="muted small">Borrar quita la academia, su usuario, sus planes y su lista de clientes de Connect. Solo se puede si no tiene clientes con cobros activos. Su cuenta de Stripe no se borra.</p>
+              <label>Escribe <b style={{ color: "var(--ink)" }}>{academy.name}</b> para confirmar<input name="confirm_name" required autoComplete="off" /></label>
+              <Submit className="btn danger" pendingText="Borrando…" confirm={`¿Borrar ${academy.name} de Connect? No se puede deshacer.`}>Borrar academia</Submit>
+            </form>
           </div>
         </div>
       </div>

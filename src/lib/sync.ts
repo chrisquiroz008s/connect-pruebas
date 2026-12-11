@@ -16,6 +16,17 @@ export async function upsertSubscription(sub: Stripe.Subscription, accountId: st
 
   const md = sub.metadata || {};
   const periodEnd = sub.items?.data?.[0]?.current_period_end;
+  // Lo que paga este cliente por el plan (sin el cargo por servicio). Si después se cambia el precio
+  // del plan, este cliente conserva el suyo.
+  let amount: number | null = null;
+  if (md.plan_id) {
+    const { data: plan } = await supabase.from("plans").select("stripe_product_id").eq("id", md.plan_id).maybeSingle();
+    const item = sub.items?.data?.find((i) => {
+      const prod = i.price?.product;
+      return (typeof prod === "string" ? prod : prod?.id) === plan?.stripe_product_id;
+    });
+    amount = item?.price?.unit_amount ?? null;
+  }
   const row = {
     academy_id: academy.id,
     plan_id: md.plan_id || null,
@@ -27,6 +38,7 @@ export async function upsertSubscription(sub: Stripe.Subscription, accountId: st
     status: sub.status,
     current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
     cancel_at_period_end: !!sub.cancel_at_period_end,
+    amount,
     updated_at: new Date().toISOString(),
   };
 
@@ -44,6 +56,7 @@ export async function upsertSubscription(sub: Stripe.Subscription, accountId: st
         status: row.status,
         current_period_end: row.current_period_end,
         cancel_at_period_end: row.cancel_at_period_end,
+        ...(amount !== null ? { amount } : {}),
         updated_at: row.updated_at,
       })
       .eq("id", existing.id);

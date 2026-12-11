@@ -15,7 +15,7 @@ export async function startCheckout(formData: FormData) {
 
   const supabase = db();
   const { data: academy } = await supabase.from("academies").select("*").eq("slug", slug).maybeSingle();
-  if (!academy?.stripe_account_id || !academy.charges_enabled) back("Esta academia todavía no puede recibir pagos.");
+  if (!academy?.stripe_account_id || !academy.charges_enabled || !academy.active) back("Esta academia no está recibiendo inscripciones por ahora.");
   const { data: plan } = await supabase.from("plans").select("*").eq("id", planId).eq("academy_id", academy!.id).eq("active", true).maybeSingle();
   if (!plan?.stripe_price_id) back("Ese plan ya no está disponible.");
 

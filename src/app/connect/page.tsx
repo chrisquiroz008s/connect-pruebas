@@ -13,9 +13,9 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
   const admin = await requireAdmin();
   const supabase = db();
   const [{ data: academies }, { data: accounts }, { data: subs }, { data: plans }] = await Promise.all([
-    supabase.from("academies").select("id, name, slug, stripe_account_id, charges_enabled, created_at").order("created_at", { ascending: false }),
+    supabase.from("academies").select("id, name, slug, stripe_account_id, charges_enabled, active, created_at").order("created_at", { ascending: false }),
     supabase.from("accounts").select("academy_id, username, password_hash").eq("role", "academy"),
-    supabase.from("subscriptions").select("academy_id, status, plans(amount, interval)"),
+    supabase.from("subscriptions").select("academy_id, status, amount, plans(amount, interval)"),
     supabase.from("plans").select("academy_id").eq("active", true),
   ]);
 
@@ -24,7 +24,8 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
   const live = (subs || []).filter((s) => s.status === "active" || s.status === "trialing");
   const monthly = (s: (typeof live)[number]) => {
     const p = s.plans as unknown as { amount: number; interval: string } | null;
-    return p ? (p.interval === "week" ? (p.amount * 52) / 12 : p.amount) : 0;
+    const a = s.amount ?? p?.amount ?? 0;
+    return p ? (p.interval === "week" ? (a * 52) / 12 : a) : 0;
   };
   const totalMrr = live.reduce((sum, s) => sum + monthly(s), 0);
   const connected = list.filter((a) => a.charges_enabled).length;
@@ -63,7 +64,7 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
                     const nSubs = live.filter((s) => s.academy_id === a.id).length;
                     return (
                       <tr key={a.id}>
-                        <td><b>{a.name}</b><div className="muted small">/a/{a.slug}</div></td>
+                        <td><b>{a.name}</b>{!a.active && <> <span className="chip off">Desactivada</span></>}<div className="muted small">/a/{a.slug}</div></td>
                         <td>
                           {acc ? <span className="code" style={{ padding: "4px 8px" }}>{acc.username}</span> : <span className="muted">—</span>}
                           {acc && !acc.password_hash && <div className="muted small" style={{ marginTop: 4 }}>Aún no crea contraseña</div>}
@@ -93,7 +94,7 @@ export default async function ConnectAdmin({ searchParams }: { searchParams: SP 
             <label>Descripción corta (opcional)<input name="description" placeholder="Danza contemporánea y ballet" /></label>
             <label>Correo de la academia (opcional)<input name="email" type="email" placeholder="contacto@academia.com" /></label>
             <label>Usuario (opcional)<input name="username" autoCapitalize="none" spellCheck={false} placeholder="Se genera solo si lo dejas vacío" /></label>
-            <p className="muted small">La academia entra a la página de inicio con este usuario y crea su propia contraseña la primera vez.</p>
+            <p className="muted small">Connect le da un usuario y un código de activación. La primera vez la academia escribe los dos y crea su propia contraseña.</p>
             <Submit className="btn" pendingText="Creando…">Dar de alta</Submit>
           </form>
         </div>

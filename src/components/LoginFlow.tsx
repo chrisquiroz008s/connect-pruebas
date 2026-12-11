@@ -59,9 +59,10 @@ export function LoginFlow() {
               <input type="hidden" name="username" value={createUser} />
               <span className="eyebrow">Primera vez</span>
               <h2 style={{ fontSize: 24 }}>Crea tu contraseña</h2>
-              <p className="muted small">Usuario: <b style={{ color: "var(--ink)" }}>{createUser}</b>. Esta será tu contraseña para entrar de ahora en adelante.</p>
+              <p className="muted small">Usuario: <b style={{ color: "var(--ink)" }}>{createUser}</b>. Escribe el código de activación que te dio Connect y elige tu contraseña.</p>
               {error && <div className="notice err" role="alert">{error}</div>}
-              <label>Nueva contraseña<input name="password" type="password" required minLength={8} autoComplete="new-password" autoFocus /></label>
+              <label>Código de activación<input name="code" required inputMode="numeric" pattern="[0-9 ]{6,7}" maxLength={7} autoComplete="one-time-code" placeholder="6 dígitos que te dio Connect" autoFocus /></label>
+              <label>Nueva contraseña<input name="password" type="password" required minLength={8} autoComplete="new-password" /></label>
               <label>Repite la contraseña<input name="confirm" type="password" required minLength={8} autoComplete="new-password" /></label>
               <Button pending="Creando…">Crear contraseña y entrar</Button>
               <button type="button" className="link-btn" onClick={() => setDismissed(current)}>

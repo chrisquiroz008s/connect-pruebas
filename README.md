@@ -6,9 +6,9 @@ Next.js + Supabase + Stripe Connect (cuentas conectadas (Accounts v2, con dashbo
 ## Qué hace (3 pantallas)
 
 - **Connect, administración** (`/connect`, estilo negro): Connect ve cuántas academias hay y cuántas
-  ya están conectadas a Stripe, da de alta academias (cada una recibe un **usuario**), diseña los planes de cada academia
-  (solo cuando su Stripe ya puede cobrar), ve sus clientes, restablece contraseñas y puede borrar los clientes de una academia.
-- **Entrada única** (`/`): administradores y academias entran con usuario y contraseña, y cada quien llega a su panel con una transición. La primera vez, la academia escribe su usuario y crea su contraseña.
+  ya están conectadas a Stripe, da de alta academias (cada una recibe un **usuario** y un **código de activación**), edita, desactiva o borra academias,
+  diseña y edita los planes de cada academia (solo cuando su Stripe ya puede cobrar; si cambias un precio, los clientes actuales conservan el suyo), ve sus clientes, restablece contraseñas y puede borrar los clientes de una academia.
+- **Entrada única** (`/`): administradores y academias entran con usuario y contraseña, y cada quien llega a su panel con una transición. La primera vez, la academia escribe su usuario y el código de activación que le dio Connect, y crea su contraseña.
 - **Academia** (`/academia`): ve sus planes (sin poder editarlos).
   Luego pulsa **Conectar con Stripe** y llena el formulario de Stripe. Al terminar ve su panel: sus clientes, su enlace para
   compartir y un indicador discreto "Stripe conectado" en la esquina. No puede crear ni cambiar planes, ni agregar clientes.
@@ -46,8 +46,8 @@ En tu computadora, dentro del repo: `node scripts/crear-admin.mjs admin TU-CONTR
 **Supabase › SQL Editor**. La contraseña no se guarda en texto plano. (Sirve también para cambiarla después.)
 
 ### 5. Probar
-1. Entra a `/` con tu usuario de administrador y da de alta una academia. Copia la invitación con su usuario.
-2. En otra ventana (o incógnito) abre `/`, escribe ese usuario, crea la contraseña y pulsa **Conectar con Stripe**.
+1. Entra a `/` con tu usuario de administrador y da de alta una academia. Copia la invitación con su usuario y código.
+2. En otra ventana (o incógnito) abre `/`, escribe ese usuario y el código, crea la contraseña y pulsa **Conectar con Stripe**.
    En modo de prueba, Stripe te deja llenar el formulario con datos de prueba.
 3. De vuelta en `/connect`, abre la academia y crea un plan (p. ej. $600 al mes).
 4. Abre el enlace de inscripción, inscribe a un alumno y paga con `4242 4242 4242 4242`, cualquier fecha futura y CVC.
