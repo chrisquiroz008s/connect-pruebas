@@ -5,10 +5,11 @@ create extension if not exists pgcrypto;
 
 create table if not exists public.academies (
   id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null unique references auth.users(id) on delete cascade,
+  owner_id uuid unique references auth.users(id) on delete set null,   -- antiguo, ya no se usa
   name text not null,
   slug text not null unique,
   description text,
+  contact_email text,
   stripe_account_id text unique,
   charges_enabled boolean not null default false,
   created_at timestamptz not null default now()
@@ -44,6 +45,19 @@ create table if not exists public.subscriptions (
   updated_at timestamptz not null default now()
 );
 
+-- Cuentas de Connect: administradores y academias entran con usuario y contraseña.
+-- Connect da de alta la academia con su usuario; la academia crea su contraseña al entrar.
+create table if not exists public.accounts (
+  id uuid primary key default gen_random_uuid(),
+  username text not null unique check (username ~ '^[a-z0-9][a-z0-9._-]{2,39}$'),
+  password_hash text,                      -- null = todavía no crea su contraseña
+  password_set_at timestamptz,
+  role text not null check (role in ('admin','academy')),
+  academy_id uuid unique references public.academies(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  check ((role = 'academy') = (academy_id is not null))
+);
+
 create index if not exists subscriptions_academy_idx on public.subscriptions(academy_id);
 create index if not exists subscriptions_email_idx on public.subscriptions(lower(email));
 create index if not exists plans_academy_idx on public.plans(academy_id);
@@ -53,3 +67,8 @@ create index if not exists plans_academy_idx on public.plans(academy_id);
 alter table public.academies enable row level security;
 alter table public.plans enable row level security;
 alter table public.subscriptions enable row level security;
+alter table public.accounts enable row level security;
+
+-- Si tu base ya existía antes de las cuentas de Connect, corre también esto:
+alter table public.academies alter column owner_id drop not null;
+alter table public.academies add column if not exists contact_email text;

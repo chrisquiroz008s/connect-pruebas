@@ -3,23 +3,24 @@
 Cobros automáticos (suscripciones semanales o mensuales) para academias de baile, gimnasia y deporte.
 Next.js + Supabase + Stripe Connect (cuentas conectadas (Accounts v2, con dashboard completo de Stripe)), en **modo de prueba**.
 
-## Qué hace
+## Qué hace (3 pantallas)
 
-- **Academia** (`/academia`): crea su cuenta, conecta sus pagos con Stripe (RFC, INE y CLABE en el formulario de Stripe),
-  crea planes semanales o mensuales, copia su enlace o lo manda por WhatsApp, ve sus suscriptores y puede darlos de baja.
-  No puede agregar alumnos a mano.
-- **Cliente** (`/a/<academia>`): elige un plan, deja sus datos y paga en el checkout de Stripe. Queda suscrito con cobro automático.
-- **Mis suscripciones** (`/mi-cuenta`): el alumno entra con el mismo correo, ve sus planes y su próximo cobro,
-  cambia su tarjeta en el portal de Stripe o cancela.
+- **Connect, administración** (`/connect`, entrada en `/connect/entrar`, estilo negro): Connect ve cuántas academias hay y cuántas
+  ya están conectadas a Stripe, da de alta academias (cada una recibe un **usuario**), diseña los planes de cada academia
+  (solo cuando su Stripe ya puede cobrar), ve sus clientes, restablece contraseñas y puede borrar los clientes de una academia.
+- **Academia** (inicio en `/`, panel en `/academia`): entra con el usuario que le dio Connect; la primera vez crea su contraseña.
+  Luego pulsa **Conectar con Stripe** y llena el formulario de Stripe. Al terminar ve su panel: sus clientes, su enlace para
+  compartir y un indicador discreto "Stripe conectado" en la esquina. No puede crear ni cambiar planes, ni agregar clientes.
+- **Cliente** (`/a/<academia>` y `/mi-cuenta`): elige un plan, deja sus datos y paga en el checkout de Stripe con cobro automático.
+  En `/mi-cuenta` entra con enlace mágico a su correo, ve su próximo cobro, cambia su tarjeta o cancela.
 - El dinero va directo a la cuenta de Stripe de cada academia. Connect nunca ve tarjetas ni toca el dinero.
 
 ## Puesta en marcha
 
 ### 1. Supabase
 1. Crea un proyecto en tu organización nueva (no en pretty-formula).
-2. **SQL Editor › New query**: pega `supabase/schema.sql` y pulsa **Run**.
-3. **Authentication › Providers › Email**: para pruebas, desactiva **Confirm email** (así no dependes de correos).
-4. **Project Settings › API**: copia `Project URL`, la `anon` key y la `service_role` key.
+2. **SQL Editor › New query**: pega `supabase/schema.sql` y pulsa **Run** (si tu base ya existía, vuelve a correrlo: solo agrega lo nuevo).
+3. **Project Settings › API**: copia `Project URL`, la `anon` key y la `service_role` key.
 
 ### 2. Vercel
 1. **Add New › Project** e importa este repositorio.
@@ -39,12 +40,17 @@ Next.js + Supabase + Stripe Connect (cuentas conectadas (Accounts v2, con dashbo
      `customer.subscription.deleted`, `account.updated`.
 3. Copia el **Signing secret** (`whsec_...`) a `STRIPE_WEBHOOK_SECRET` en Vercel y vuelve a desplegar.
 
-### 4. Probar
-1. Entra a `/academia`, crea tu cuenta y tu academia.
-2. **Conectar pagos**: en modo de prueba, Stripe te deja llenar el formulario con datos de prueba.
-3. Crea un plan (p. ej. $600 al mes) y copia tu enlace.
-4. Abre el enlace en otra ventana, inscribe a un alumno y paga con `4242 4242 4242 4242`, cualquier fecha futura y CVC.
-5. El alumno aparece en el panel de la academia. Entra a `/mi-cuenta` con el correo del alumno para ver su panel.
+### 4. Primer administrador
+En tu computadora, dentro del repo: `node scripts/crear-admin.mjs admin TU-CONTRASEÑA`. Copia el SQL que imprime y córrelo en
+**Supabase › SQL Editor**. La contraseña no se guarda en texto plano. (Sirve también para cambiarla después.)
+
+### 5. Probar
+1. Entra a `/connect/entrar` con tu usuario de administrador y da de alta una academia. Copia la invitación con su usuario.
+2. En otra ventana (o incógnito) abre `/`, escribe ese usuario, crea la contraseña y pulsa **Conectar con Stripe**.
+   En modo de prueba, Stripe te deja llenar el formulario con datos de prueba.
+3. De vuelta en `/connect`, abre la academia y crea un plan (p. ej. $600 al mes).
+4. Abre el enlace de inscripción, inscribe a un alumno y paga con `4242 4242 4242 4242`, cualquier fecha futura y CVC.
+5. El alumno aparece en el panel de la academia y en el de Connect. Entra a `/mi-cuenta` con el correo del alumno para ver su panel.
 
 ## Local
 ```bash
@@ -55,6 +61,9 @@ npm run dev
 ```
 
 ## Notas
+- Las sesiones de administradores y academias son una cookie firmada con una clave derivada de `SUPABASE_SERVICE_ROLE_KEY`
+  (o de `SESSION_SECRET` si la defines). Si restableces una contraseña, sus sesiones abiertas se cierran.
+- Manda el usuario de cada academia solo a esa academia: mientras no cree su contraseña, quien tenga el usuario puede crearla.
 - Todas las lecturas y escrituras a la base de datos pasan por el servidor con la service role key.
   RLS está activado sin políticas, así que nadie puede leer las tablas desde el navegador.
 - Antes de producción: volver a activar la confirmación de correo (el panel del alumno se basa en su correo),
