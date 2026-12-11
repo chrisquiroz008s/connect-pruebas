@@ -6,6 +6,7 @@ import { money, per, totalWithFee, date, statusInfo, academyNet, cutFromInvoiceP
 import { TopBar, TestBanner, StripeBadge, LogoutButton } from "@/components/Brand";
 import { CopyButton, WhatsAppButton } from "@/components/CopyButton";
 import { Submit } from "@/components/Submit";
+import { AcademyTabs } from "@/components/AcademyTabs";
 import { cancelSubscription } from "./actions";
 
 type SP = Promise<Record<string, string | undefined>>;
@@ -91,9 +92,12 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
       <TopBar subtitle="Panel de la academia" href="/academia" right={<><StripeBadge connected /><LogoutButton /></>} />
       <TestBanner />
       <div className="stack cascade" style={{ paddingTop: 28, gap: 18 }}>
-        <div className="stack enter" style={{ gap: 6 }}>
-          <span className="eyebrow">Tus clientes</span>
-          <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
+        <div className="row enter" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
+          <div className="stack" style={{ gap: 6 }}>
+            <span className="eyebrow">Tus clientes</span>
+            <h1 style={{ fontSize: 40 }}>{academy.name}</h1>
+          </div>
+          <AcademyTabs current="clientes" />
         </div>
 
         {sp.error && <div className="notice err">{sp.error}</div>}
