@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/supabase/admin";
@@ -21,6 +21,17 @@ const MAX_AGE = 60 * 60 * 24 * 14; // 14 días
 
 export const normalizeUsername = (v: unknown) => String(v ?? "").trim().toLowerCase();
 export const validUsername = (u: string) => /^[a-z0-9][a-z0-9._-]{2,39}$/.test(u);
+
+// Código de activación de 6 dígitos que Connect le da a la academia junto con su usuario.
+export const newActivationCode = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
+export const MAX_ACTIVATION_ATTEMPTS = 5;
+
+export function sameCode(a: string, b: string | null): boolean {
+  if (!b) return false;
+  const x = createHash("sha256").update(a.trim()).digest();
+  const y = createHash("sha256").update(b).digest();
+  return timingSafeEqual(x, y);
+}
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16);
@@ -85,6 +96,11 @@ export async function currentAccount(): Promise<Account | null> {
     .eq("id", data.a)
     .maybeSingle();
   if (!acc || !acc.password_hash || fingerprint(acc.password_hash) !== data.f) return null;
+  // Una academia desactivada por Connect ya no puede usar su sesión.
+  if (acc.role === "academy") {
+    const { data: academy } = await db().from("academies").select("active").eq("id", acc.academy_id).maybeSingle();
+    if (!academy?.active) return null;
+  }
   return acc as Account;
 }
 

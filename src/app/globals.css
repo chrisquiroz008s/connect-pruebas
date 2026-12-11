@@ -172,3 +172,10 @@ fieldset:disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) {
   .login-head, .login-card, .login-foot, .welcome, .welcome *, .cascade > *, .login-wrap { animation: none !important; transition: none !important; }
 }
+
+/* Editar plan en línea (panel de Connect) */
+.plan-row { flex-wrap: wrap; }
+.edit-plan { flex-basis: 100%; }
+.edit-plan > summary { list-style: none; display: inline-flex; width: auto; }
+.edit-plan > summary::-webkit-details-marker { display: none; }
+.edit-plan[open] > summary { opacity: .6; }

@@ -67,7 +67,8 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
   const mrr = active.reduce((sum, s) => {
     const p = s.plans as { amount: number; interval: string } | null;
     if (!p) return sum;
-    return sum + (p.interval === "week" ? (p.amount * 52) / 12 : p.amount);
+    const a = s.amount ?? p.amount;
+    return sum + (p.interval === "week" ? (a * 52) / 12 : a);
   }, 0);
 
   const filter = sp.filtro || "todos";
@@ -159,7 +160,7 @@ export default async function Academia({ searchParams }: { searchParams: SP }) {
                   return (
                     <tr key={s.id}>
                       <td><b>{s.student_name}</b><div className="muted small">{s.email}{s.phone ? ` · ${s.phone}` : ""}</div></td>
-                      <td>{p ? `${p.name} · ${money(p.amount)}` : "—"}</td>
+                      <td>{p ? `${p.name} · ${money(s.amount ?? p.amount)}` : "—"}</td>
                       <td>{s.status === "canceled" ? "—" : date(s.current_period_end)}</td>
                       <td><span className={`chip ${st.tone}`}>{st.label}</span></td>
                       <td style={{ textAlign: "right" }}>

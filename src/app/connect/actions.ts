@@ -2,10 +2,10 @@
 import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin, normalizeUsername, validUsername } from "@/lib/auth";
+import { requireAdmin, normalizeUsername, validUsername, newActivationCode } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { stripe } from "@/lib/stripe";
-import { slugify } from "@/lib/format";
+import { slugify, serviceFee } from "@/lib/format";
 import { ensureFeePrice } from "@/lib/fee";
 
 const detail = (id: string, params: Record<string, string> = {}) => {
@@ -42,7 +42,9 @@ export async function createAcademy(formData: FormData) {
     .single();
   if (error || !academy) fail(error?.message || "No se pudo crear la academia.");
 
-  const { error: accErr } = await supabase.from("accounts").insert({ username, role: "academy", academy_id: academy!.id });
+  const { error: accErr } = await supabase
+    .from("accounts")
+    .insert({ username, role: "academy", academy_id: academy!.id, activation_code: newActivationCode() });
   if (accErr) {
     await supabase.from("academies").delete().eq("id", academy!.id);
     fail(accErr.message);
@@ -95,6 +97,56 @@ export async function createPlan(formData: FormData) {
   back({ ok: `Plan "${name}" creado.` });
 }
 
+// Editar un plan. En Stripe un precio no se puede cambiar: si cambia el precio se crea
+// un precio nuevo (y su cargo por servicio) para las inscripciones nuevas. Los clientes actuales siguen
+// pagando lo que tenían hasta que se den de baja.
+export async function updatePlan(formData: FormData) {
+  await requireAdmin();
+  const academy = await academyById(String(formData.get("academy_id")));
+  const back = (params: Record<string, string>): never => redirect(detail(academy.id, params));
+  const { data: plan } = await db().from("plans").select("*").eq("id", String(formData.get("id"))).eq("academy_id", academy.id).eq("active", true).maybeSingle();
+  if (!plan) back({ error: "Ese plan ya no existe." });
+  const name = String(formData.get("name") || "").trim();
+  const description = String(formData.get("description") || "").trim();
+  const pesos = Number(String(formData.get("amount") || "").replace(",", "."));
+  if (!name || !(pesos >= 10)) back({ error: "Pon un nombre y un precio de al menos $10." });
+  const amount = Math.round(pesos * 100);
+  const interval = plan.interval === "week" ? "week" : "month"; // la frecuencia no cambia al editar
+  const account = academy.stripe_account_id as string | null;
+  if (!account) back({ error: "La academia no tiene cuenta de Stripe." });
+  const opts = { stripeAccount: account! };
+  const priceChanged = amount !== plan.amount;
+  const changes: Record<string, unknown> = { name, description: description || null };
+  try {
+    if (plan.stripe_product_id)
+      await stripe().products.update(plan.stripe_product_id, { name, description: description || "" }, opts);
+    if (priceChanged) {
+      const price = await stripe().prices.create(
+        { product: plan.stripe_product_id, currency: "mxn", unit_amount: amount, recurring: { interval } },
+        opts
+      );
+      const fee = await stripe().prices.create(
+        { currency: "mxn", unit_amount: serviceFee(amount), recurring: { interval }, product_data: { name: "Cargo por servicio" } },
+        opts
+      );
+      // Los precios viejos se archivan: ya no se ofrecen, pero siguen cobrándose a quien ya los tiene.
+      for (const old of [plan.stripe_price_id, plan.stripe_fee_price_id].filter(Boolean))
+        await stripe().prices.update(old, { active: false }, opts).catch((e) => console.error(e));
+      Object.assign(changes, { amount, stripe_price_id: price.id, stripe_fee_price_id: fee.id });
+    }
+  } catch (e) {
+    console.error("updatePlan", e);
+    back({ error: "Stripe no pudo guardar el cambio: " + (e instanceof Error ? e.message : "error desconocido").slice(0, 200) });
+  }
+  await db().from("plans").update(changes).eq("id", plan.id);
+  revalidatePath(detail(academy.id));
+  back({
+    ok: priceChanged
+      ? `Plan "${name}" actualizado. Los nuevos inscritos pagan el precio nuevo; quienes ya estaban siguen con su precio anterior.`
+      : `Plan "${name}" actualizado.`,
+  });
+}
+
 export async function archivePlan(formData: FormData) {
   await requireAdmin();
   const academy = await academyById(String(formData.get("academy_id")));
@@ -112,12 +164,93 @@ export async function archivePlan(formData: FormData) {
   redirect(detail(academy.id, { ok: `Plan "${plan.name}" quitado. Quien ya lo tiene lo sigue pagando.` }));
 }
 
-// Borra la contraseña: la academia crea una nueva la próxima vez que entre con su usuario.
+// Borra la contraseña y genera un código de activación nuevo: la academia crea otra contraseña al entrar.
 export async function resetPassword(formData: FormData) {
   await requireAdmin();
   const academy = await academyById(String(formData.get("academy_id")));
-  await db().from("accounts").update({ password_hash: null, password_set_at: null }).eq("academy_id", academy.id).eq("role", "academy");
-  redirect(detail(academy.id, { ok: "Contraseña restablecida. La academia creará una nueva al entrar con su usuario." }));
+  await db()
+    .from("accounts")
+    .update({ password_hash: null, password_set_at: null, activation_code: newActivationCode(), activation_attempts: 0 })
+    .eq("academy_id", academy.id)
+    .eq("role", "academy");
+  redirect(detail(academy.id, { ok: "Contraseña restablecida. Mándale a la academia su nuevo código de activación." }));
+}
+
+// Código de activación nuevo (por si se perdió o se bloqueó por intentos fallidos).
+export async function regenerateCode(formData: FormData) {
+  await requireAdmin();
+  const academy = await academyById(String(formData.get("academy_id")));
+  await db()
+    .from("accounts")
+    .update({ activation_code: newActivationCode(), activation_attempts: 0 })
+    .eq("academy_id", academy.id)
+    .eq("role", "academy")
+    .is("password_hash", null);
+  redirect(detail(academy.id, { ok: "Código de activación nuevo generado. El anterior ya no sirve." }));
+}
+
+// Editar los datos de la academia. El enlace de inscripción (/a/...) no cambia.
+export async function updateAcademy(formData: FormData) {
+  await requireAdmin();
+  const academy = await academyById(String(formData.get("academy_id")));
+  const back = (params: Record<string, string>): never => redirect(detail(academy.id, params));
+  const name = String(formData.get("name") || "").trim();
+  const description = String(formData.get("description") || "").trim();
+  const email = String(formData.get("email") || "").trim().toLowerCase();
+  const username = normalizeUsername(formData.get("username"));
+  if (!name) back({ error: "La academia necesita un nombre." });
+  if (!validUsername(username))
+    back({ error: "El usuario solo puede llevar letras minúsculas, números, punto, guion o guion bajo (3 a 40 caracteres)." });
+  const supabase = db();
+  const { data: taken } = await supabase
+    .from("accounts")
+    .select("id, academy_id")
+    .eq("username", username)
+    .maybeSingle();
+  if (taken && taken.academy_id !== academy.id) back({ error: `El usuario "${username}" ya existe. Elige otro.` });
+  await supabase
+    .from("academies")
+    .update({ name, description: description || null, contact_email: email || null })
+    .eq("id", academy.id);
+  await supabase.from("accounts").update({ username }).eq("academy_id", academy.id).eq("role", "academy");
+  revalidatePath("/connect");
+  back({ ok: "Datos de la academia guardados." });
+}
+
+// Desactivar: la academia ya no puede entrar y su página no acepta inscripciones nuevas.
+// Los clientes que ya pagan siguen con sus cobros normales.
+export async function setAcademyActive(formData: FormData) {
+  await requireAdmin();
+  const academy = await academyById(String(formData.get("academy_id")));
+  const active = formData.get("active") === "1";
+  await db().from("academies").update({ active }).eq("id", academy.id);
+  revalidatePath("/connect");
+  redirect(detail(academy.id, {
+    ok: active
+      ? "Academia activada de nuevo. Ya puede entrar y recibir inscripciones."
+      : "Academia desactivada. Ya no puede entrar ni recibir inscripciones nuevas; sus clientes actuales siguen pagando.",
+  }));
+}
+
+// Borrar: solo si ya no tiene clientes con cobros activos (para no dejar cobros sin dueño en Connect).
+export async function deleteAcademy(formData: FormData) {
+  await requireAdmin();
+  const academy = await academyById(String(formData.get("academy_id")));
+  if (String(formData.get("confirm_name") || "").trim() !== academy.name)
+    redirect(detail(academy.id, { error: "Para borrar, escribe el nombre de la academia exactamente igual." }));
+  const supabase = db();
+  const { count } = await supabase
+    .from("subscriptions")
+    .select("id", { count: "exact", head: true })
+    .eq("academy_id", academy.id)
+    .in("status", ["active", "trialing", "past_due", "unpaid", "incomplete"]);
+  if (count)
+    redirect(detail(academy.id, {
+      error: `No se puede borrar: tiene ${count} ${count === 1 ? "cliente con cobro activo" : "clientes con cobros activos"}. Desactívala, o primero borra sus clientes.`,
+    }));
+  await supabase.from("academies").delete().eq("id", academy.id); // borra también su usuario, planes y lista de clientes
+  revalidatePath("/connect");
+  redirect("/connect?ok=" + encodeURIComponent(`${academy.name} se borró de Connect. Su cuenta de Stripe sigue existiendo en Stripe.`));
 }
 
 // Da de baja a todos los clientes de la academia (cancela en Stripe) y los borra de la lista.

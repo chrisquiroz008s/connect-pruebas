@@ -10,11 +10,11 @@ export default async function AcademyPage({ params, searchParams }: { params: Pr
   const { slug } = await params;
   const sp = await searchParams;
   const supabase = db();
-  const { data: academy } = await supabase.from("academies").select("id, name, slug, description, charges_enabled").eq("slug", slug).maybeSingle();
+  const { data: academy } = await supabase.from("academies").select("id, name, slug, description, charges_enabled, active").eq("slug", slug).maybeSingle();
   if (!academy) notFound();
   const { data: plans } = await supabase.from("plans").select("id, name, description, amount, interval").eq("academy_id", academy.id).eq("active", true).order("amount");
   const list = plans || [];
-  const ready = academy.charges_enabled && list.length > 0;
+  const ready = academy.active && academy.charges_enabled && list.length > 0;
 
   return (
     <>
@@ -30,7 +30,7 @@ export default async function AcademyPage({ params, searchParams }: { params: Pr
         {sp.error && <div className="notice err">{sp.error}</div>}
 
         {!ready ? (
-          <div className="glass card enter"><p className="muted">Esta academia todavía está preparando sus planes. Vuelve a intentarlo pronto.</p></div>
+          <div className="glass card enter"><p className="muted">{academy.active ? "Esta academia todavía está preparando sus planes. Vuelve a intentarlo pronto." : "Esta academia no está recibiendo inscripciones por ahora."}</p></div>
         ) : (
           <form action={startCheckout} className="stack enter">
             <input type="hidden" name="slug" value={academy.slug} />
