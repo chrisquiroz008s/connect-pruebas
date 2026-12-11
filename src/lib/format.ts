@@ -27,8 +27,8 @@ export function slugify(s: string) {
 // Cargo por servicio que paga el alumno para que a la academia le llegue el precio completo.
 // Cubre las comisiones de Stripe en México con tarjeta nacional: 3.6% + $3 por cobro y 0.7% de
 // Billing (suscripciones), más 16% de IVA sobre esas comisiones.
-const FEE_RATE = (0.036 + 0.007) * 1.16;
-const FEE_FIXED = 300 * 1.16; // centavos
+export const FEE_RATE = (0.036 + 0.007) * 1.16;
+export const FEE_FIXED = 300 * 1.16; // centavos
 export const serviceFee = (centavos: number) =>
   Math.ceil((centavos + FEE_FIXED) / (1 - FEE_RATE)) - centavos;
 export const totalWithFee = (centavos: number) => centavos + serviceFee(centavos);
@@ -44,3 +44,5 @@ export const invoiceFeePercent = (centavos: number, pct: number) =>
 // Lo que se queda Connect de un cobro, a partir del porcentaje guardado en Stripe (sobre el total).
 export const cutFromInvoicePercent = (centavos: number, invoicePct: number | null) =>
   invoicePct ? Math.round((totalWithFee(centavos) * invoicePct) / 100) : 0;
+// Al revés: de lo que pagó el cliente (plan + cargo por servicio) sacamos el precio del plan.
+export const planFromTotal = (total: number) => Math.max(0, Math.round(total * (1 - FEE_RATE) - FEE_FIXED));
